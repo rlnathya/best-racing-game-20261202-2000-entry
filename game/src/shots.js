@@ -1,0 +1,178 @@
+// MONSOON GP — shots: stage the four screenshot scenes deterministically.
+// Each shot builds the same race the player drives, then freezes it in a
+// dramatic moment: grid + lights, rain drift, dusk-storm overtake, finish.
+// The main loop renders the staged race and sets window.__shotReady.
+// SPDX-License-Identifier: MIT
+import { createRace, recomputePositions, weatherForLap } from './race.js';
+import { SEG_LEN } from './track.js';
+
+export const SHOT_NAMES = ['cover', 'race', 'boost', 'finish'];
+
+/** Place rivals around the player so the player sits at `wantPos` (1..8). */
+function placeRivalsForPosition(race, wantPos) {
+  const p = race.player;
+  const len = race.track.length;
+  const ahead = wantPos - 1;
+  const pProg = (p.lap - 1) * len + p.z;
+  let ai = 0;
+  for (const r of race.rivals) {
+    r.lap = p.lap;
+    if (ai < ahead) {
+      // Ahead of the player, spread out.
+      r.z = (p.z + 2200 + ai * 3400) % len;
+      if (r.z < p.z) r.lap = p.lap + 0; // same lap, z wrapped — progress handles it
+      r.x = ai % 2 === 0 ? -0.4 : 0.45;
+    } else {
+      const behind = ai - ahead;
+      r.z = (p.z - 2600 - behind * 3600 + len) % len;
+      r.x = behind % 2 === 0 ? 0.4 : -0.45;
+    }
+    r.speed = 6200 + ai * 180;
+    ai++;
+  }
+  recomputePositions(race);
+  // If the spread did not land exactly, nudge the nearest rivals.
+  let guard = 0;
+  while (race.player.position !== wantPos && guard < 12) {
+    guard++;
+    const sorted = [...race.rivals].sort((a, b) => {
+      const pa = (a.lap - 1) * len + a.z;
+      const pb = (b.lap - 1) * len + b.z;
+      return pb - pa;
+    });
+    if (race.player.position > wantPos) {
+      // Too far back: move the rival just ahead of the player behind.
+      const justAhead = sorted.find((r) => (r.lap - 1) * len + r.z > pProg);
+      if (!justAhead) break;
+      justAhead.z = (p.z - 3000 + len) % len;
+      justAhead.lap = p.lap;
+    } else {
+      const justBehind = [...sorted].reverse().find((r) => (r.lap - 1) * len + r.z < pProg);
+      if (!justBehind) break;
+      justBehind.z = (p.z + 2500) % len;
+      justBehind.lap = p.lap;
+    }
+    recomputePositions(race);
+  }
+}
+
+/**
+ * Build and stage one shot. Returns the staged race; the caller renders it
+ * and sets window.__shotReady = true.
+ */
+export function stageShot(name, seed = 1) {
+  const race = createRace(seed, 'gp', 'storm');
+  const p = race.player;
+  const len = race.track.length;
+
+  if (name === 'cover') {
+    // Grid start, all three lights about to go out, volcano + sea behind.
+    // The race state stays on the grid (z=0, P8); the renderer pulls the
+    // camera 3000 units back (race.camZOff) so the finish gantry and the
+    // checkered line are visible ahead of the grid.
+    race.phase = 'countdown';
+    race.countdown = 0.95;
+    race.countdownStage = 1;
+    race.time = 0;
+    race.camZOff = -3000;
+    p.z = 0;
+    p.x = 0;
+    p.speed = 0;
+    p.boost = 35;
+    race.rivals.forEach((r, i) => {
+      r.z = 700 * (7 - i);
+      r.x = i % 2 === 0 ? -0.45 : 0.45;
+      r.speed = 0;
+    });
+    recomputePositions(race);
+    return race;
+  }
+
+  if (name === 'race') {
+    // Lap 2, rain, drifting through the Volcano Hairpin at P4.
+    race.phase = 'racing';
+    race.time = 68.4;
+    p.lap = 2;
+    p.lapStart = 56.2;
+    p.lapTimes = [34.2];
+    p.bestLap = 34.2;
+    p.z = 335 * SEG_LEN + 100;
+    p.x = -0.55;
+    p.speed = 5200;
+    p.boost = 62;
+    p.drifting = true;
+    p.offRoad = false;
+    race.weather = weatherForLap(2);
+    race.stats.driftTime = 6.4;
+    race.stats.overtakes = 4;
+    placeRivalsForPosition(race, 4);
+    return race;
+  }
+
+  if (name === 'boost') {
+    // Lap 3, dusk storm, boost pad, overtaking for P2 with lights on.
+    race.phase = 'racing';
+    race.time = 142.7;
+    p.lap = 3;
+    p.lapStart = 104.6;
+    p.lapTimes = [34.2, 41.8];
+    p.bestLap = 34.2;
+    p.z = 748 * SEG_LEN;
+    p.x = 0.3;
+    p.speed = 7900;
+    p.boost = 78;
+    p.boosting = 1.4;
+    p.offRoad = false;
+    race.weather = weatherForLap(3);
+    race.flash = 0.3;
+    race.stats.driftTime = 11.2;
+    race.stats.overtakes = 6;
+    race.stats.padsHit = 3;
+    placeRivalsForPosition(race, 2);
+    // The rival ahead sits just to the left so the overtake reads.
+    const ahead = race.rivals.find((r) => r.position === 1);
+    if (ahead) { ahead.x = -0.35; ahead.z = (p.z + 1500) % len; }
+    recomputePositions(race);
+    return race;
+  }
+
+  // finish: the results screen over the finish line, P1 by 0.42s.
+  race.phase = 'finished';
+  race.time = 118.6;
+  p.lap = 3;
+  p.lapStart = 79.7;
+  p.lapTimes = [33.8, 40.1, 38.9];
+  p.bestLap = 33.8;
+  p.z = len - 320; // gantry just ahead
+  p.x = 0.1;
+  p.speed = 1200;
+  p.finished = true;
+  p.finishTime = 118.6;
+  race.weather = weatherForLap(3);
+  race.featsUnlocked = ['first-blood', 'drift-king', 'podium', 'champion', 'speed-demon'];
+  race.results = {
+    position: 1,
+    total: 8,
+    totalTime: 118.6,
+    bestLap: 33.8,
+    lapTimes: [33.8, 40.1, 38.9],
+    margin: 0.42,
+    order: [
+      { name: 'YOU', color: '#ff5f6d', time: 118.6, lap: 4 },
+      { name: 'VOLT', color: '#f5f0e6', time: 119.02, lap: 4 },
+      { name: 'EMBER', color: '#ff7a1a', time: 120.4, lap: 4 },
+      { name: 'JADE', color: '#19c37d', time: 121.9, lap: 4 },
+      { name: 'AZURE', color: '#2f7bff', time: 123.5, lap: 4 },
+      { name: 'ORCHID', color: '#b46bff', time: 125.1, lap: 4 },
+      { name: 'CORAL', color: '#ff6b81', time: 126.8, lap: 4 },
+      { name: 'ONYX', color: '#3a3f47', time: 128.3, lap: 4 },
+    ],
+  };
+  race.rivals.forEach((r, i) => {
+    r.z = (p.z + 800 + i * 900) % len;
+    r.x = i % 2 === 0 ? -0.4 : 0.4;
+    r.speed = 900;
+  });
+  recomputePositions(race);
+  return race;
+}

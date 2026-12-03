@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MONSOON GP — Storm Coast Grand Prix</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="chip" id="hud-lap">LAP 1/3</div>
+    <div class="chip" id="hud-pos">P8/8</div>
+    <div class="chip" id="hud-weather">SUNNY</div>
+    <div class="chip" id="hud-sector">PALM STRAIGHT</div>
+    <div class="chip" id="hud-time">0:00.0</div>
+    <div id="speed-box">
+      <div id="hud-speed">0</div>
+      <div id="speed-unit">km/h</div>
+      <div id="boost-bar"><div id="boost-fill"></div></div>
+      <div id="boost-label">BOOST</div>
+    </div>
+    <div id="minimap-wrap"><canvas id="minimap" width="200" height="140"></canvas></div>
+  </div>
+
+  <div id="banner"></div>
+  <div id="toast"></div>
+
+  <div id="countdown">
+    <div class="light" id="light-1"></div>
+    <div class="light" id="light-2"></div>
+    <div class="light" id="light-3"></div>
+    <div id="go-label"></div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <h1>MONSOON<span>GP</span></h1>
+    <p class="tagline">Storm Coast Grand Prix — 3 lap mengelilingi pantai gunung berapi saat musim hujan: matahari, hujan, lalu badai senja.</p>
+    <h2>PILIH MOBILMU</h2>
+    <div id="cars">
+      <div class="car-card selected" data-car="storm">
+        <div class="swatch" style="background:#ff5f6d"></div>
+        <div class="car-name">STORM</div>
+        <div class="car-desc">Seimbang di semua cuaca — pilihan aman.</div>
+        <div class="car-stats">TOP 336 &nbsp;·&nbsp; GRIP ★★★</div>
+      </div>
+      <div class="car-card" data-car="comet">
+        <div class="swatch" style="background:#ffcf3f"></div>
+        <div class="car-name">COMET</div>
+        <div class="car-desc">Top speed tertinggi, grip rendah — liar di tikungan.</div>
+        <div class="car-stats">TOP 352 &nbsp;·&nbsp; GRIP ★★</div>
+      </div>
+      <div class="car-card" data-car="falcon">
+        <div class="swatch" style="background:#3fa9ff"></div>
+        <div class="car-name">FALCON</div>
+        <div class="car-desc">Akselerasi tercepat — melesat keluar tikungan.</div>
+        <div class="car-stats">TOP 328 &nbsp;·&nbsp; GRIP ★★★</div>
+      </div>
+      <div class="car-card" data-car="turtle">
+        <div class="swatch" style="background:#37c871"></div>
+        <div class="car-name">TURTLE</div>
+        <div class="car-desc">Grip tinggi, stabil — paling mudah dikendalikan.</div>
+        <div class="car-stats">TOP 312 &nbsp;·&nbsp; GRIP ★★★★</div>
+      </div>
+    </div>
+    <h2>MODE</h2>
+    <div id="modes">
+      <button class="mode-btn selected" data-mode="gp">GRAND PRIX — 3 lap vs 7 rival</button>
+      <button class="mode-btn" data-mode="tt">TIME TRIAL — solo, kejar best lap</button>
+    </div>
+    <button id="start-btn">▶ &nbsp;MULAI BALAPAN</button>
+    <p class="controls">↑/W gas &nbsp;·&nbsp; ↓/S rem &nbsp;·&nbsp; ←/→ setir &nbsp;·&nbsp; SPACE drift &nbsp;·&nbsp; SHIFT/klik boost &nbsp;·&nbsp; P jeda &nbsp;·&nbsp; M suara &nbsp;·&nbsp; R ulang &nbsp;·&nbsp; B/E kamera &nbsp;·&nbsp; Q minimap</p>
+    <button id="help-btn" class="link-btn">Cara main &amp; tips</button>
+  </div>
+
+  <div id="help" class="overlay">
+    <h2>CARA MAIN</h2>
+    <p><b>Tujuan:</b> finis 3 lap di posisi terbaik. Kamu start paling belakang (P8) — salip ketujuh rival sebelum garis finis.</p>
+    <p><b>Rem lebih awal sebelum tikungan.</b> Tikungan mendorong mobilmu keluar; makin cepat kamu masuk, makin lebar kamu keluar. Drift (tahan SPACE sambil belok) mengisi meter boost — lepas di ujung tikungan untuk dorongan gratis.</p>
+    <p><b>Slipstream:</b> tempel di belakang rival untuk dapat kecepatan ekstra dan isi boost. <b>Boost pad</b> biru di trek mengisi meter +22.</p>
+    <p><b>Cuaca berubah tiap lap:</b> Lap 1 cerah (grip penuh), lap 2 hujan (grip turun), lap 3 badai senja (lampu menyala, grip terendah).</p>
+    <p><b>Keluar jalur</b> memperlambatmu; <b>tabrakan</b> memperlambat kedua mobil.</p>
+    <p class="controls">↑/W gas · ↓/S rem · ←/→ setir · SPACE drift · SHIFT/klik boost · P jeda · M suara · R ulang · B/E kamera · Q minimap · H tutup</p>
+    <button class="link-btn" onclick="document.getElementById('help').classList.remove('show')">Tutup</button>
+  </div>
+
+  <div id="paused" class="overlay">
+    <h2>JEDA</h2>
+    <p>Balapan dijeda. Tekan P untuk lanjut.</p>
+    <button id="resume-btn">▶ &nbsp;LANJUT</button>
+    <button id="quit-btn" class="link-btn">Kembali ke menu</button>
+  </div>
+
+  <div id="results" class="overlay">
+    <h1 id="res-title">🏆 YOU WIN!</h1>
+    <div id="res-position">1ST / 8</div>
+    <div id="res-grid">
+      <div><span>Total time</span><b id="res-total-time">--:--.-</b></div>
+      <div><span>Best lap</span><b id="res-best-lap">--:--.-</b></div>
+      <div><span>Margin</span><b id="res-margin"></b></div>
+    </div>
+    <div id="res-order"></div>
+    <div id="res-feats"></div>
+    <button id="again-btn">↻ &nbsp;BALAPAN LAGI (R)</button>
+    <button id="menu-btn" class="link-btn">Menu utama</button>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
