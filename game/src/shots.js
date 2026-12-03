@@ -108,6 +108,8 @@ export function stageShot(name, seed = 1) {
     race.brakeCue = true;
     race.stats.driftTime = 6.4;
     race.stats.overtakes = 4;
+    race.sectorStart = 56.2; // S1 started at the lap line
+    race.currentSector = 0;
     // Pre-laid smoke and skid marks so the drift reads in the frozen frame.
     for (let i = 0; i < 10; i++) {
       race.smoke.push({ x: p.x - 0.4, z: p.z - 120 - i * 160, life: 1 - i * 0.08 });
@@ -116,18 +118,46 @@ export function stageShot(name, seed = 1) {
       race.skidMarks.push({ x: p.x + 0.38, z: p.z - i * 200, life: 1 - i * 0.06 });
     }
     placeRivalsForPosition(race, 4);
+    // v3: a PACK, not a spread — three rivals bunched just ahead in the
+    // hairpin, close enough to duel. The nearest is 0.25 s up the road,
+    // so the DUEL chip and the live GAP both read in the frame.
+    const pack = [...race.rivals]
+      .filter((r) => r.position < p.position)
+      .sort((a, b) => a.position - b.position);
+    // 2200+ units up the road: the nearest rival sits clear of the
+    // player car instead of hiding behind it (v3 first cut put it at
+    // 1300 and it merged with the player's roof).
+    const packZ = [2200, 3200, 4300];
+    const packX = [-0.45, 0.4, -0.1];
+    pack.forEach((r, i) => {
+      r.z = (p.z + packZ[i]) % len;
+      r.x = packX[i];
+      r.lap = p.lap;
+    });
+    recomputePositions(race);
+    const nearest = pack[0];
+    p.dueling = true;
+    p.duelGap = 0.42;
+    p.duelName = nearest ? nearest.name : 'VOLT';
+    race.lastDuelAt = race.time;
+    p.slipstreaming = true; // tucked in behind the pack: SLIPSTREAM chip
+    race.gapAheadSec = 0.42;
+    race.gapBehindSec = 0.5;
     return race;
   }
 
   if (name === 'boost') {
-    // Lap 3, dusk storm, boost pad, overtaking for P2 with lights on.
+    // Lap 3, dusk storm, boost pad, side-by-side overtake for P2.
+    // The player sits ON the boost pad (742-756) so the cyan chevrons
+    // stretch up the road ahead, and the leader sits alongside on the
+    // left — a pass in progress, not a shunt, with the DUEL chip lit.
     race.phase = 'racing';
     race.time = 142.7;
     p.lap = 3;
     p.lapStart = 104.6;
     p.lapTimes = [34.2, 41.8];
     p.bestLap = 34.2;
-    p.z = 748 * SEG_LEN;
+    p.z = 744 * SEG_LEN;
     p.x = 0.3;
     p.speed = 7900;
     p.boost = 78;
@@ -138,14 +168,20 @@ export function stageShot(name, seed = 1) {
     race.stats.driftTime = 11.2;
     race.stats.overtakes = 6;
     race.stats.padsHit = 3;
+    race.currentSector = 2;
+    race.sectorStart = 130.0; // entered the Esses 12.7 s ago
+    race.sectorSplits = [
+      { sector: 'VOLCANO HAIRPIN', time: 24.6, delta: -0.8 },
+    ];
     placeRivalsForPosition(race, 2);
-    // The rival ahead sits well clear of the player — far ahead and on
-    // the opposite side of the road — so the overtake reads as a pass,
-    // not a shunt: no two cars may overlap on screen. 3200 units ahead
-    // at this speed is about half a second of racing, close enough to
-    // feel like a pass, far enough to see both cars whole.
+    // The leader alongside on the left, half a car-length up the road:
+    // both cars whole, both visible, clearly racing each other.
     const ahead = race.rivals.find((r) => r.position === 1);
-    if (ahead) { ahead.x = -0.6; ahead.z = (p.z + 3200) % len; }
+    if (ahead) {
+      ahead.x = -0.35;
+      ahead.z = (p.z + 1800) % len;
+      ahead.lap = p.lap;
+    }
     for (const r of race.rivals) {
       if (r === ahead) continue;
       const dz = (r.z - p.z + len) % len;
@@ -153,7 +189,13 @@ export function stageShot(name, seed = 1) {
         r.x = r.x > 0 ? -0.85 : 0.85;
       }
     }
-    p.slipstreaming = true; // drafting the leader: SLIPSTREAM chip shows
+    p.dueling = true; // 0.23 s behind the leader: DUEL chip shows
+    p.duelGap = 0.23;
+    p.duelName = ahead ? ahead.name : 'VOLT';
+    race.lastDuelAt = race.time;
+    p.slipstreaming = false; // alongside, not tucked in — the duel is the story
+    race.gapAheadSec = 0.23;
+    race.gapBehindSec = 0.3;
     recomputePositions(race);
     return race;
   }
@@ -172,6 +214,15 @@ export function stageShot(name, seed = 1) {
   p.finishTime = 118.6;
   race.weather = weatherForLap(3);
   race.featsUnlocked = ['first-blood', 'brake-master', 'drift-king', 'podium', 'champion', 'speed-demon'];
+  race.sectorSplits = [
+    { sector: 'PALM STRAIGHT', time: 12.1, delta: null },
+    { sector: 'VOLCANO HAIRPIN', time: 11.4, delta: -0.3 },
+    { sector: 'LIGHTHOUSE ESSES', time: 10.3, delta: -0.5 },
+  ];
+  race.currentSector = 0;
+  race.sectorStart = 118.6;
+  race.gapAheadSec = null;
+  race.gapBehindSec = 0.4;
   race.results = {
     position: 1,
     total: 8,

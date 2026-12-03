@@ -165,8 +165,53 @@ const liveStarts = {};
 for (const k of Object.keys(startsAfter)) liveStarts[k] = startsAfter[k] - (startsBefore[k] || 0);
 console.log('SFX starts during real play:', JSON.stringify(liveStarts));
 
+// ---- 2b. Mechanics probe: duel + overtake boost, then shortcut ----
+// Teleport the player alongside a rival (a real pass through the live
+// game loop, not a unit test) and then onto the hairpin dirt lane.
+const mechSetup = await evalJs(`(() => {
+  const g = window.__mgpGame;
+  const race = g.race;
+  if (!race || g.screen !== 'racing') return { error: 'not racing: ' + g.screen };
+  const cands = [...race.rivals].filter(r => !r.finished && r.z > 3000);
+  if (!cands.length) return { error: 'no rival ahead to duel' };
+  const r = cands.sort((a, b) => b.z - a.z)[0];
+  const p = race.player;
+  p.z = r.z - 1500;
+  p.x = Math.max(-0.85, Math.min(0.85, r.x > 0 ? r.x - 0.45 : r.x + 0.45));
+  p.speed = 6500;
+  return { rival: r.name, rz: Math.round(r.z), pz: Math.round(p.z), px: +p.x.toFixed(2) };
+})()`);
+console.log('MECHANICS duel setup:', JSON.stringify(mechSetup));
+let duelSeen = false;
+let boostBefore = 0;
+if (!mechSetup.error) {
+  boostBefore = await evalJs('window.__mgpGame.race.stats.overtakeBoosts');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowUp', key: 'ArrowUp' });
+  for (let i = 0; i < 10; i++) {
+    await sleep(200);
+    if (await evalJs('window.__mgpGame.race.player.dueling')) duelSeen = true;
+  }
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowUp', key: 'ArrowUp' });
+}
+const duelState = await evalJs(`({ dueling: window.__mgpGame.race.player.dueling, pos: window.__mgpGame.race.player.position, overtakeBoosts: window.__mgpGame.race.stats.overtakeBoosts, overtakes: window.__mgpGame.race.stats.overtakes, gapAhead: window.__mgpGame.race.gapAheadSec, gapBehind: window.__mgpGame.race.gapBehindSec })`);
+console.log('MECHANICS duel:', JSON.stringify({ duelSeen, boostBefore, boostAfter: duelState.overtakeBoosts, ...duelState }));
+// Shortcut: drop the player onto the hairpin dirt lane and hold right.
+await evalJs(`(() => {
+  const race = window.__mgpGame.race;
+  const p = race.player;
+  p.z = 320 * 200; p.x = 0.95; p.speed = 6000;
+  return true;
+})()`);
+await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowUp', key: 'ArrowUp' });
+await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowRight', key: 'ArrowRight' });
+await sleep(3000);
+await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowUp', key: 'ArrowUp' });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowRight', key: 'ArrowRight' });
+const scState = await evalJs(`({ shortcuts: window.__mgpGame.race.stats.shortcuts, z: Math.round(window.__mgpGame.race.player.z), onShortcut: window.__mgpGame.race.player.onShortcut, screen: window.__mgpGame.screen })`);
+console.log('MECHANICS shortcut:', JSON.stringify(scState));
+
 // ---- 3. SFX probe: call every SFX, count oscillator starts ----
-// v2 adds sfxBrake (perfect brake) and sfxOvertake (overtake / near miss).
+// v3 adds sfxDuel (overtake boost) and sfxShortcut (hairpin cut).
 await evalJs('window.__mgpAudio.muted = false');
 const probe = await evalJs(`(() => {
   const a = window.__mgpAudio;
@@ -177,7 +222,7 @@ const probe = await evalJs(`(() => {
   const s = window.__mgpSfx;
   s.sfxEngine(a); s.sfxSkid(a); s.sfxBoost(a); s.sfxCountdown(a);
   s.sfxCheckpoint(a); s.sfxFinish(a); s.sfxRain(a); s.sfxThunder(a);
-  s.sfxBrake(a); s.sfxOvertake(a);
+  s.sfxBrake(a); s.sfxOvertake(a); s.sfxDuel(a); s.sfxShortcut(a);
   return new Promise(res => setTimeout(() => {
     const after = { ...a.starts };
     const out = {};

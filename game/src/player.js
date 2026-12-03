@@ -2,28 +2,33 @@
 // Gas, brake, steering, drift-to-boost, boost pads, slipstream, off-road
 // slowdown and collisions. Pure logic: no DOM, no canvas.
 // SPDX-License-Identifier: MIT
-import { SEG_LEN, ROAD_HALF, segmentAt, brakeZoneAt, BRAKE_ZONES, PERFECT_BRAKE_RATIO } from './track.js';
+import { SEG_LEN, ROAD_HALF, segmentAt, brakeZoneAt, BRAKE_ZONES, PERFECT_BRAKE_RATIO, SHORTCUT } from './track.js';
 
-/** The four cars the player can pick on the menu. */
+/** The four cars the player can pick on the menu. `shape` is the rear
+ * silhouette, matching the rival shapes so each car reads differently. */
 export const CARS = {
   comet: {
     id: 'comet', name: 'COMET', color: '#ffcf3f', dark: '#c79a12',
     topSpeed: 8800, accel: 5200, brake: 12000, grip: 0.82, drift: 1.18,
+    shape: 'wing',
     desc: 'Top speed tertinggi, grip rendah — liar di tikungan.',
   },
   turtle: {
     id: 'turtle', name: 'TURTLE', color: '#37c871', dark: '#1d7a3e',
     topSpeed: 7800, accel: 5600, brake: 13500, grip: 1.28, drift: 0.9,
+    shape: 'tall',
     desc: 'Grip tinggi, stabil — paling mudah dikendalikan.',
   },
   falcon: {
     id: 'falcon', name: 'FALCON', color: '#3fa9ff', dark: '#1d5fa8',
     topSpeed: 8200, accel: 7400, brake: 12500, grip: 1.0, drift: 1.0,
+    shape: 'fin',
     desc: 'Akselerasi tercepat — melesat keluar tikungan.',
   },
   storm: {
     id: 'storm', name: 'STORM', color: '#ff5f6d', dark: '#a82a36',
     topSpeed: 8400, accel: 6200, brake: 12500, grip: 1.06, drift: 1.06,
+    shape: 'split',
     desc: 'Seimbang di semua cuaca — pilihan aman.',
   },
 };
@@ -57,6 +62,10 @@ export function createPlayer(carId) {
     wasDrifting: false,
     offRoad: false,
     slipstreaming: false,
+    dueling: false,      // a rival is within 0.7 s ahead, on your line
+    duelGap: null,       // seconds to that rival
+    duelName: null,
+    onShortcut: false,   // riding the hairpin dirt lane
     finishTime: null,
     finished: false,
     touching: new Set(), // rival names currently overlapping (one count per shunt)
@@ -192,6 +201,60 @@ export function updatePlayer(race, input, dt) {
     p.onPad = false;
   }
 
+  // --- shortcut: the dirt lane that cuts the Volcano Hairpin ---
+  // Steer wide right (x > 0.85) at the hairpin entry and the dirt grabs
+  // you: slow, dusty, but at segment 330 the road jumps you to segment
+  // 378 — the whole hairpin skipped. Bail back left before 330 and the
+  // cut is lost; you just went off-road for nothing.
+  const segIdx = seg.index;
+  if (!p.onShortcut) {
+    if (segIdx >= SHORTCUT.entrySeg && segIdx < SHORTCUT.armSeg && p.x > SHORTCUT.entryX && p.speed > 1500) {
+      p.onShortcut = true;
+      race.events.push('shortcut-enter');
+    }
+  } else {
+    if (p.speed > car.topSpeed * 0.45) p.speed = Math.max(car.topSpeed * 0.45, p.speed - car.topSpeed * dt);
+    race.stats.shortcutTime += dt;
+    if (race.time - (race.lastSmokeAt || -9) > 0.08) {
+      race.lastSmokeAt = race.time;
+      race.smoke.push({ x: p.x, z: p.z - 120, life: 1, dust: true });
+      if (race.smoke.length > 48) race.smoke.splice(0, race.smoke.length - 48);
+    }
+    if (p.x < SHORTCUT.stayX) {
+      p.onShortcut = false; // bailed off the dirt before the cut
+    } else if (segIdx >= SHORTCUT.armSeg) {
+      p.z = SHORTCUT.exitSeg * SEG_LEN;
+      p.onShortcut = false;
+      p.boost = Math.min(100, p.boost + 10);
+      race.stats.shortcuts++;
+      race.events.push('shortcut');
+    }
+  }
+
+  // --- duel: a rival just ahead, inside 0.7 s, on your line ---
+  // While duelling the slipstream charges the boost twice as fast, and a
+  // pass made shortly after a duel pays an OVERTAKE BOOST (race.js).
+  p.dueling = false;
+  p.duelGap = null;
+  p.duelName = null;
+  let bestDz = Infinity;
+  for (const r of race.rivals) {
+    if (r.finished) continue;
+    const dz = (r.z - p.z + track.length) % track.length;
+    if (dz <= 150) continue;
+    const gapSec = dz / Math.max(1500, p.speed);
+    if (gapSec <= 0.7 && Math.abs(r.x - p.x) < 0.6 && dz < bestDz) {
+      bestDz = dz;
+      p.duelName = r.name;
+    }
+  }
+  if (p.duelName) {
+    p.dueling = true;
+    p.duelGap = bestDz / Math.max(1500, p.speed);
+    race.stats.duelTime += dt;
+    race.lastDuelAt = race.time;
+  }
+
   // --- slipstream: tuck in behind a rival to gain speed and charge ---
   p.slipstreaming = false;
   for (const r of race.rivals) {
@@ -200,7 +263,9 @@ export function updatePlayer(race, input, dt) {
     if (dz > 200 && dz < 3600 && Math.abs(r.x - p.x) < 0.32) {
       p.slipstreaming = true;
       p.speed += 900 * dt;
-      p.boost = Math.min(100, p.boost + 10 * dt);
+      // In a duel the draft works twice as hard: the duel is the moment
+      // to charge the meter before the pass.
+      p.boost = Math.min(100, p.boost + (p.dueling ? 22 : 10) * dt);
       race.stats.slipTime += dt;
       break;
     }

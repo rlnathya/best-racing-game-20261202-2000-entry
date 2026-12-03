@@ -31,6 +31,8 @@ body {
 #hud-lap { top: 14px; left: 14px; font-size: 22px; color: #ffd94a; }
 #hud-pos { top: 14px; right: 14px; font-size: 22px; color: #fff; }
 #hud-weather { top: 58px; left: 14px; font-size: 13px; }
+#hud-gap { top: 92px; right: 14px; font-size: 13px; color: #ffe97a; }
+#hud-sectors { top: 126px; left: 14px; font-size: 12px; color: #cfe3ff; }
 #hud-weather.weather-rain { color: #9fd0ff; }
 #hud-weather.weather-dusk { color: #ffb347; }
 #hud-sector { top: 58px; right: 14px; font-size: 13px; color: #cfe3ff; }
@@ -81,17 +83,26 @@ body {
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-/* ---- brake + slipstream cues ---- */
+/* ---- brake + slipstream + duel cues: all small, at the edges ---- */
 #brake-chip {
   display: none;
-  top: 20%; left: 50%; transform: translateX(-50%);
-  font-size: 26px; color: #1a1405;
+  right: 16px; bottom: 214px; left: auto; transform: none;
+  font-size: 14px; color: #1a1405;
   background: #ffd94a; border-color: #fff3b0;
-  box-shadow: 0 0 26px rgba(255, 217, 74, 0.9);
+  box-shadow: 0 0 18px rgba(255, 217, 74, 0.8);
   animation: brake-flash 0.4s steps(2) infinite;
 }
 #brake-chip.show { display: block; }
 @keyframes brake-flash { 50% { background: #ff5f3f; color: #fff; } }
+#duel-chip {
+  display: none;
+  top: 58px; left: 50%; transform: translateX(-50%);
+  font-size: 15px; color: #ffd2a8;
+  background: rgba(40, 16, 4, 0.85); border-color: #ff7a1a;
+  box-shadow: 0 0 16px rgba(255, 122, 26, 0.55);
+  white-space: nowrap;
+}
+#duel-chip.show { display: block; }
 #slip-chip {
   display: none;
   right: 16px; bottom: 168px;

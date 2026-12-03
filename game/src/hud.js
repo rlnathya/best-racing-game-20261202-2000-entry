@@ -5,7 +5,7 @@
 import { kmh } from './player.js';
 import { TOTAL_LAPS } from './race.js';
 import { FEATS } from './feats.js';
-import { sectorAt, roadXAt } from './track.js';
+import { sectorAt, roadXAt, SHORTCUT, SEG_LEN } from './track.js';
 
 /** Format seconds as m:ss.t */
 export function fmtTime(t) {
@@ -32,6 +32,9 @@ export function createHud() {
     toast: $('toast'),
     brakeChip: $('brake-chip'),
     slipChip: $('slip-chip'),
+    duelChip: $('duel-chip'),
+    gap: $('hud-gap'),
+    sectors: $('hud-sectors'),
     countdown: $('countdown'),
     lights: [$('light-1'), $('light-2'), $('light-3')],
     go: $('go-label'),
@@ -99,8 +102,38 @@ export function updateHud(hud, race) {
     hud.weather.className = 'chip weather-' + race.weather.name.split(' ')[0].toLowerCase();
   }
   if (hud.sector) hud.sector.textContent = sectorAt(race.track, race.player.z);
-  // Brake cue: flashing chip while the driver is too fast for the corner
-  // ahead; slipstream chip while drafting a rival for trickle boost.
+  // Live GAP: seconds to the car ahead / behind, under the position chip.
+  if (hud.gap) {
+    const a = race.gapAheadSec, b = race.gapBehindSec;
+    hud.gap.textContent = `GAP ▲ ${a == null ? '–' : '+' + a.toFixed(1) + 's'}  ▼ ${b == null ? '–' : '−' + b.toFixed(1) + 's'}`;
+  }
+  // Sector splits: last banked sector + its delta vs best, and the live
+  // time in the current sector.
+  if (hud.sectors) {
+    const last = race.sectorSplits.length ? race.sectorSplits[race.sectorSplits.length - 1] : null;
+    const curName = race.track.sectors[race.currentSector].name;
+    const curShort = curName.split(' ')[0];
+    const curTime = race.phase === 'racing' ? (race.time - race.sectorStart).toFixed(1) : '0.0';
+    if (last) {
+      const d = last.delta == null ? '' : ` ${last.delta >= 0 ? '+' : ''}${last.delta.toFixed(1)}`;
+      const sName = last.sector.split(' ')[0];
+      hud.sectors.textContent = `${sName} ${last.time.toFixed(1)}s${d} · ${curShort} ${curTime}s`;
+    } else {
+      hud.sectors.textContent = `${curShort} ${curTime}s`;
+    }
+  }
+  // Duel chip: a small tag under the toast line while a rival is inside
+  // 0.7 s ahead — the pass is on.
+  if (hud.duelChip) {
+    const duelling = race.phase === 'racing' && race.player.dueling === true;
+    hud.duelChip.classList.toggle('show', duelling);
+    if (duelling) {
+      hud.duelChip.textContent = `⚔ DUEL ${race.player.duelName || ''} ${race.player.duelGap != null ? race.player.duelGap.toFixed(1) + 's' : ''} — SALIP = BOOST`;
+    }
+  }
+  // Brake cue: a SMALL chip by the speedometer while the driver is too
+  // fast for the corner ahead — never in the middle of the sky.
+  // Slipstream chip while drafting a rival for trickle boost.
   // Both chips live inside #hud, so they only show while racing.
   if (hud.brakeChip) hud.brakeChip.classList.toggle('show', race.phase === 'racing' && race.brakeCue === true);
   if (hud.slipChip) hud.slipChip.classList.toggle('show', race.phase === 'racing' && race.player.slipstreaming === true);
@@ -148,6 +181,16 @@ export function drawMinimap(hud, race) {
   }
   ctx.closePath();
   ctx.stroke();
+  // The shortcut chord: a dashed brown cut across the hairpin, so the
+  // dirt lane reads on the map as well as on the road.
+  ctx.strokeStyle = '#c98f4e';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(px(roadXAt(race.track, SHORTCUT.entrySeg * SEG_LEN) + 2200 * 0.9), py(SHORTCUT.entrySeg * SEG_LEN));
+  ctx.lineTo(px(roadXAt(race.track, SHORTCUT.exitSeg * SEG_LEN) + 2200 * 0.9), py(SHORTCUT.exitSeg * SEG_LEN));
+  ctx.stroke();
+  ctx.setLineDash([]);
   // Start/finish tick.
   ctx.fillStyle = '#fff';
   ctx.fillRect(px(segs[0].x1) - 3, py(segs[0].z) - 3, 6, 6);

@@ -63,6 +63,20 @@ export const PERFECT_BRAKE_RATIO = 0.62;
 /** Corner entries the zones lead into: hairpin 320, Esses kink 480,
 // final sweeper 700 — each zone ends one segment before its corner. */
 
+/**
+ * The Volcano Hairpin shortcut: a dirt lane on the right edge of the road
+ * that cuts the hairpin. Enter it (segments 318-329, x > 0.85) and stay on
+ * the dirt until segment 330, and the road jumps you to segment 378 —
+ * about 48 segments (~1.2 s) skipped, at the price of slow dirt speed.
+ * Bail off the dirt before segment 330 and the cut is lost.
+ */
+export const SHORTCUT = { entrySeg: 318, armSeg: 330, exitSeg: 378, entryX: 0.85, stayX: 0.7 };
+
+/** True while segment `index` is inside the shortcut's dirt lane. */
+export function shortcutZoneAt(index) {
+  return index >= SHORTCUT.entrySeg && index < SHORTCUT.exitSeg;
+}
+
 /** The brake zone holding segment `index`, or null when not in one. */
 export function brakeZoneAt(index) {
   for (let z = 0; z < BRAKE_ZONES.length; z++) {
@@ -134,6 +148,10 @@ export function buildTrack(seed) {
     }
     if (seg.index === 592) seg.sprites.push({ kind: 'lighthouse', offset: -2.4 });
     if (seg.index === 596) seg.sprites.push({ kind: 'palm', offset: 2.1 });
+    // The shortcut sign stands past the hairpin entry, on the dirt side —
+    // far enough up the road (seg 336) that it renders at a readable
+    // size: at seg 324 it filled a quarter of the frame and clipped.
+    if (seg.index === 336) seg.sprites.push({ kind: 'shortcut-sign', offset: 1.35 });
   }
 
   return { segments, length: segments.length * SEG_LEN, sectors: SECTORS };
@@ -162,6 +180,11 @@ export function segmentAt(track, z) {
 export function sectorAt(track, z) {
   const seg = segmentAt(track, z);
   return track.sectors[seg.sector].name;
+}
+
+/** The sector index (0..2) at distance `z`. */
+export function sectorIndexAt(track, z) {
+  return segmentAt(track, z).sector;
 }
 
 /** The road centre's world x at distance `z` (linear between segment ends). */

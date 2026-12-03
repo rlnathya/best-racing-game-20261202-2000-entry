@@ -4,7 +4,7 @@
 // and around it, then the rival cars, the player car and the weather.
 // Pure drawing: no game state is changed here.
 // SPDX-License-Identifier: MIT
-import { SEG_LEN, ROAD_HALF, DRAW_DISTANCE, roadXAt, roadYAt } from './track.js';
+import { SEG_LEN, ROAD_HALF, DRAW_DISTANCE, roadXAt, roadYAt, shortcutZoneAt } from './track.js';
 
 /** Sky, ground and road palettes per weather. */
 const WEATHER_LOOK = {
@@ -43,10 +43,18 @@ function quad(ctx, x1, y1, w1, x2, y2, w2, color) {
   ctx.fill();
 }
 
-/** A rear-view car, drawn with its wheels at (x, y), width w. */
+/** A rear-view car, drawn with its wheels at (x, y), width w.
+ * `opts.shape` picks the rear silhouette so cars differ by shape, not
+ * just colour: wing (wide low spoiler), fin (roof fin), low (short wide
+ * cabin), tall (narrow tall cabin), split (twin spoilers), dome (round
+ * cabin), blade (thin tall spoiler, slim cabin). */
 export function drawCar(ctx, x, y, w, color, dark, opts = {}) {
   const h = w * 0.52;
   const lean = opts.lean || 0;
+  const shape = opts.shape || 'wing';
+  // Cabin proportions per silhouette.
+  const cabinH = shape === 'low' ? 0.72 : shape === 'tall' ? 1.22 : shape === 'dome' ? 0.95 : 1;
+  const cabinW = shape === 'low' ? 1.14 : shape === 'tall' ? 0.88 : shape === 'blade' ? 0.92 : 1;
   ctx.save();
   ctx.translate(x + lean * w * 0.06, y);
   // Shadow.
@@ -69,18 +77,48 @@ export function drawCar(ctx, x, y, w, color, dark, opts = {}) {
   ctx.fill();
   // Cabin / rear window.
   ctx.fillStyle = dark;
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.34, -h * 0.6);
-  ctx.lineTo(-w * 0.28, -h * 0.92);
-  ctx.lineTo(w * 0.28, -h * 0.92);
-  ctx.lineTo(w * 0.34, -h * 0.6);
-  ctx.closePath();
-  ctx.fill();
+  if (shape === 'dome') {
+    ctx.beginPath();
+    ctx.ellipse(0, -h * 0.68, w * 0.3 * cabinW, h * 0.3 * cabinH, 0, Math.PI, 0);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.34 * cabinW, -h * 0.6);
+    ctx.lineTo(-w * 0.28 * cabinW, -h * 0.92 * cabinH);
+    ctx.lineTo(w * 0.28 * cabinW, -h * 0.92 * cabinH);
+    ctx.lineTo(w * 0.34 * cabinW, -h * 0.6);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.fillStyle = 'rgba(180, 220, 255, 0.55)';
-  ctx.fillRect(-w * 0.26, -h * 0.88, w * 0.52, h * 0.2);
-  // Spoiler.
+  ctx.fillRect(-w * 0.26 * cabinW, -h * 0.88 * cabinH, w * 0.52 * cabinW, h * 0.2);
+  // Roof fin: a vertical blade on the cabin centre line.
+  if (shape === 'fin') {
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.03, -h * 0.9 * cabinH);
+    ctx.lineTo(0, -h * 1.18);
+    ctx.lineTo(w * 0.03, -h * 0.9 * cabinH);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Spoiler, per silhouette.
   ctx.fillStyle = dark;
-  ctx.fillRect(-w * 0.46, -h * 0.98, w * 0.92, h * 0.07);
+  if (shape === 'wing') {
+    ctx.fillRect(-w * 0.52, -h * 1.0, w * 1.04, h * 0.07);
+    ctx.fillRect(-w * 0.46, -h * 1.0, w * 0.04, h * 0.12);
+    ctx.fillRect(w * 0.42, -h * 1.0, w * 0.04, h * 0.12);
+  } else if (shape === 'split') {
+    ctx.fillRect(-w * 0.48, -h * 0.98, w * 0.34, h * 0.07);
+    ctx.fillRect(w * 0.14, -h * 0.98, w * 0.34, h * 0.07);
+  } else if (shape === 'blade') {
+    ctx.fillRect(-w * 0.4, -h * 1.12, w * 0.8, h * 0.05);
+    ctx.fillRect(-w * 0.02, -h * 1.12, w * 0.04, h * 0.2);
+  } else if (shape === 'dome') {
+    ctx.fillRect(-w * 0.42, -h * 0.94, w * 0.84, h * 0.06);
+  } else {
+    ctx.fillRect(-w * 0.46, -h * 0.98, w * 0.92, h * 0.07);
+  }
   // Tail lights (bright when braking).
   ctx.fillStyle = opts.braking ? '#ff2e2e' : '#c22020';
   if (opts.braking) { ctx.shadowColor = '#ff2e2e'; ctx.shadowBlur = w * 0.12; }
@@ -163,6 +201,32 @@ function drawSprite(ctx, kind, x, y, s, time) {
     ctx.beginPath();
     ctx.arc(x, y - h * 1.02, w * 0.42, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'shortcut-sign') {
+    // A roadside board marking the dirt lane: dark plate, yellow text,
+    // standing on two posts at the hairpin entry. Kept deliberately
+    // small (narrow plate, short text) so it reads as a sign, not a
+    // billboard, at the distances the camera actually sees it from.
+    const bw = 3600 * s;
+    const bh = 800 * s;
+    if (bh < 6) return;
+    ctx.strokeStyle = '#3a2c18';
+    ctx.lineWidth = Math.max(1, 130 * s);
+    ctx.beginPath();
+    ctx.moveTo(x - bw * 0.32, y);
+    ctx.lineTo(x - bw * 0.32, y - bh * 1.7);
+    ctx.moveTo(x + bw * 0.32, y);
+    ctx.lineTo(x + bw * 0.32, y - bh * 1.7);
+    ctx.stroke();
+    ctx.fillStyle = '#1a1405';
+    ctx.fillRect(x - bw / 2, y - bh * 2.1, bw, bh * 0.85);
+    ctx.strokeStyle = '#ffd94a';
+    ctx.lineWidth = Math.max(1, 60 * s);
+    ctx.strokeRect(x - bw / 2, y - bh * 2.1, bw, bh * 0.85);
+    ctx.fillStyle = '#ffd94a';
+    ctx.font = `bold ${Math.max(8, bh * 0.5)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SHORTCUT →', x, y - bh * 1.68);
   }
   // 'gantry' is drawn by drawGantry, not here.
 }
@@ -338,24 +402,51 @@ export function renderRace(ctx, race, view) {
     const rumble = seg.index % 2 === 0 ? look.rumbleLight : look.rumbleDark;
     quad(ctx, x1, y1, w1 * 1.16, x2, y2, w2 * 1.16, rumble);
     const asphalt = seg.boostPad
-      ? (seg.index % 2 === 0 ? '#2e6f88' : '#295f78')
+      ? (seg.index % 2 === 0 ? '#2f8fb0' : '#2a7d9c')
       : (seg.index % 2 === 0 ? look.roadLight : look.roadDark);
     quad(ctx, x1, y1, w1, x2, y2, w2, asphalt);
+    // Shortcut dirt lane: a brown strip on the right edge through the
+    // hairpin, with yellow arrows pointing along it.
+    if (shortcutZoneAt(seg.index)) {
+      const dirt = seg.index % 2 === 0 ? '#8a6a42' : '#7d5f3a';
+      quad(ctx, x1 + w1 * 1.3, y1, w1 * 0.28, x2 + w2 * 1.3, y2, w2 * 0.28, dirt);
+      if (seg.index % 6 === 0) {
+        const ah = Math.min(w1 * 0.14, 22);
+        const aw = Math.min(w1 * 0.14, 30);
+        ctx.fillStyle = 'rgba(255, 217, 74, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(x1 + w1 * 1.3 - aw, y1 - ah * 0.5);
+        ctx.lineTo(x1 + w1 * 1.3, y1 - ah);
+        ctx.lineTo(x1 + w1 * 1.3 + aw, y1 - ah * 0.5);
+        ctx.lineTo(x1 + w1 * 1.3 + aw * 0.45, y1 - ah * 0.5);
+        ctx.lineTo(x1 + w1 * 1.3 + aw * 0.45, y1);
+        ctx.lineTo(x1 + w1 * 1.3 - aw * 0.45, y1);
+        ctx.lineTo(x1 + w1 * 1.3 - aw * 0.45, y1 - ah * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     // Lane dashes and edge lines.
     if (seg.index % 2 === 0) {
       quad(ctx, x1, y1, w1 * 0.02, x2, y2, w2 * 0.02, 'rgba(255,255,255,0.75)');
     }
     quad(ctx, x1 - w1 * 0.97, y1, w1 * 0.015, x2 - w2 * 0.97, y2, w2 * 0.015, 'rgba(255,255,255,0.6)');
     quad(ctx, x1 + w1 * 0.97, y1, w1 * 0.015, x2 + w2 * 0.97, y2, w2 * 0.015, 'rgba(255,255,255,0.6)');
-    // Boost-pad chevrons: big, cyan and pulsing, so the pad reads as a
-    // pad on the road — not just a tinted stretch of asphalt.
-    if (seg.boostPad && seg.index % 3 === 0) {
-      const pulse = 0.6 + 0.4 * Math.sin(view.time * 6 + seg.index * 0.7);
-      const ch = Math.min(w1 * 0.22, 46); // chevron height, capped
-      const cw = Math.min(w1 * 0.5, 170); // chevron half-width, capped
+    // Boost-pad chevrons: bright cyan with a white-hot core, drawn only
+    // from a few segments up the road — the segments right under the
+    // camera are so wide that a chevron there would cover the whole
+    // frame (v3 first cut did exactly that). Two chevrons per segment,
+    // capped small, so the pad reads as a pad and the cars stay visible.
+    if (seg.boostPad && seg.index % 2 === 0 && n >= 3) {
+      const pulse = 0.75 + 0.25 * Math.sin(view.time * 6 + seg.index * 0.7);
+      const ch = Math.min(w1 * 0.3, 40); // chevron height, capped
+      const cw = Math.min(w1 * 0.5, 130); // chevron half-width, capped
       for (let k = 0; k < 2; k++) {
-        const oy = -k * ch * 0.9;
-        ctx.fillStyle = k === 0 ? `rgba(34, 230, 255, ${0.35 * pulse})` : `rgba(190, 250, 255, ${pulse})`;
+        const oy = -k * ch * 0.85;
+        const col = k === 1
+          ? `rgba(235, 255, 255, ${0.95 * pulse})`
+          : `rgba(34, 230, 255, ${0.75 * pulse})`;
+        ctx.fillStyle = col;
         ctx.beginPath();
         ctx.moveTo(x1 - cw, y1 - ch * 0.4 + oy);
         ctx.lineTo(x1, y1 - ch + oy);
@@ -367,20 +458,25 @@ export function renderRace(ctx, race, view) {
         ctx.fill();
       }
     }
-    // Brake-zone chevrons: yellow, on the road before each big corner.
+    // Brake-zone chevrons: SMALL and thin, hugging the road edges only.
+    // v2 drew one big zigzag across the whole road and it read as a
+    // glitch; the cue now lives at the edges and never covers a car.
     if (seg.brakeZone && seg.index % 3 === 0) {
-      const ch = Math.min(w1 * 0.2, 40);
-      const cw = Math.min(w1 * 0.42, 150);
+      const ch = Math.min(w1 * 0.09, 16);
+      const cw = Math.min(w1 * 0.1, 22);
       ctx.fillStyle = 'rgba(255, 217, 74, 0.92)';
-      ctx.beginPath();
-      ctx.moveTo(x1 - cw, y1 - ch * 0.4);
-      ctx.lineTo(x1, y1 - ch);
-      ctx.lineTo(x1 + cw, y1 - ch * 0.4);
-      ctx.lineTo(x1 + cw, y1);
-      ctx.lineTo(x1, y1 - ch * 0.55);
-      ctx.lineTo(x1 - cw, y1);
-      ctx.closePath();
-      ctx.fill();
+      for (const side of [-1, 1]) {
+        const cx = x1 + side * w1 * 0.82;
+        ctx.beginPath();
+        ctx.moveTo(cx - cw, y1);
+        ctx.lineTo(cx, y1 - ch);
+        ctx.lineTo(cx + cw, y1);
+        ctx.lineTo(cx + cw * 0.5, y1);
+        ctx.lineTo(cx, y1 - ch * 0.55);
+        ctx.lineTo(cx - cw * 0.5, y1);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     // Skid streaks: while drifting, the car lays rubber on the nearest
     // road slices, right under its rear wheels.
@@ -445,6 +541,7 @@ export function renderRace(ctx, race, view) {
     drawCar(ctx, sx, sy, w, r.color, r.dark, {
       braking: false,
       drifting: false,
+      shape: r.shape,
       number: r.name === 'YOU' ? '' : undefined,
     });
   }
@@ -457,20 +554,22 @@ export function renderRace(ctx, race, view) {
     braking: view.braking,
     drifting: p.drifting,
     lean: view.lean || 0,
+    shape: p.car.shape,
     number: p.car.name.slice(0, 2),
   });
 
-  // Tyre smoke: puffs billowing off the rear wheels while drifting, and
-  // a fading trail for a beat after the drift ends (race.smoke is the
-  // logic-side record; the puffs below are its screen-space echo).
-  const smokeCount = p.drifting ? 7 : (race.smoke.length > 0 ? 4 : 0);
+  // Tyre smoke: SMALL puffs, semi-transparent, trailing BEHIND the car
+  // (below it on screen, toward the viewer) — never a grey blob piled
+  // on the car's body. v2 drew big puffs over the car and it read as a
+  // mess; these drift back and fade as they rise off the road.
+  const smokeCount = p.drifting ? 5 : (race.smoke.length > 0 ? 3 : 0);
   for (let i = 0; i < smokeCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const age = ((view.time * 1.6 + i * 0.35) % 1);
-    const px = carX + side * carW * (0.42 + age * 0.22) + Math.sin(view.time * 7 + i * 2.1) * 6;
-    const py = carY - carW * 0.08 - age * carW * 0.55;
-    const pr = carW * (0.05 + age * 0.13);
-    ctx.fillStyle = `rgba(228, 228, 228, ${0.5 * (1 - age)})`;
+    const px = carX + side * carW * (0.42 + age * 0.1) + Math.sin(view.time * 7 + i * 2.1) * 4;
+    const py = carY + carW * 0.02 + age * carW * 0.34;
+    const pr = carW * (0.03 + age * 0.07);
+    ctx.fillStyle = `rgba(228, 228, 228, ${0.3 * (1 - age)})`;
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fill();

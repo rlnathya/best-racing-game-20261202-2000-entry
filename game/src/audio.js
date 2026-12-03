@@ -6,7 +6,7 @@
 
 /** Fresh counter object: one count per sound, all starting at zero. */
 export function freshStarts() {
-  return { engine: 0, skid: 0, boost: 0, countdown: 0, checkpoint: 0, finish: 0, rain: 0, thunder: 0, brake: 0, overtake: 0 };
+  return { engine: 0, skid: 0, boost: 0, countdown: 0, checkpoint: 0, finish: 0, rain: 0, thunder: 0, brake: 0, overtake: 0, duel: 0, shortcut: 0 };
 }
 
 /**
@@ -230,6 +230,24 @@ export function sfxOvertake(audio) {
   setTimeout(() => blip(audio, 'overtake', 1318, 0.28, 'triangle', 0.22), 110);
 }
 
+/** Duel-boost sting: a fast rising whoosh + high chirp when a duel pass
+ * fires the OVERTAKE BOOST — brighter and quicker than the plain
+ * overtake chime, so the two never sound alike. */
+export function sfxDuel(audio) {
+  noiseBurst(audio, 'duel', 0.4, 1600, 0.2, 'bandpass');
+  blip(audio, 'duel', 660, 0.12, 'square', 0.14, 1320);
+  const ctx = audio.ctx;
+  if (!ctx || audio.muted) return;
+  setTimeout(() => blip(audio, 'duel', 1760, 0.22, 'triangle', 0.2), 90);
+}
+
+/** Shortcut thump: a low dirt kick + gravel spray when the hairpin cut
+ * lands — the sound of leaving the asphalt behind. */
+export function sfxShortcut(audio) {
+  blip(audio, 'shortcut', 190, 0.3, 'sine', 0.3, 80);
+  noiseBurst(audio, 'shortcut', 0.45, 500, 0.22, 'lowpass');
+}
+
 /** All SFX as one object, for the CDP probe (window.__mgpSfx). */
 export const SFX = {
   sfxEngine: (a) => { startEngine(a); setEngine(a, 0.6, false); },
@@ -244,4 +262,6 @@ export const SFX = {
   sfxThunder,
   sfxBrake,
   sfxOvertake,
+  sfxDuel,
+  sfxShortcut,
 };

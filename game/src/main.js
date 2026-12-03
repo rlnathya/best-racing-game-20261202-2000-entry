@@ -7,7 +7,7 @@ import { createRace, stepRace, TOTAL_LAPS } from './race.js';
 import { renderRace } from './render.js';
 import { createHud, updateHud, drawMinimap, showBanner, showToast, showCountdown, hideCountdown, showResults, fmtTime } from './hud.js';
 import { createInput, attachInput, readInput, consumePressed, clearPressed } from './input.js';
-import { createAudio, unlockAudio, setMuted, startEngine, setEngine, stopEngine, startRain, stopRain, sfxSkid, sfxBoost, sfxCountdown, sfxCheckpoint, sfxFinish, sfxThunder, sfxBrake, sfxOvertake, SFX } from './audio.js';
+import { createAudio, unlockAudio, setMuted, startEngine, setEngine, stopEngine, startRain, stopRain, sfxSkid, sfxBoost, sfxCountdown, sfxCheckpoint, sfxFinish, sfxThunder, sfxBrake, sfxOvertake, sfxDuel, sfxShortcut, SFX } from './audio.js';
 import { CAR_LIST } from './player.js';
 import { FEATS } from './feats.js';
 import { stageShot, SHOT_NAMES } from './shots.js';
@@ -138,6 +138,9 @@ function drainEvents() {
       const o = race.lastOvertake;
       showToast(hud, o ? `🏁 OVERTAKE! P${o.from} → P${o.to}` : '🏁 OVERTAKE!');
     }
+    else if (ev === 'duel-boost') { sfxDuel(audio); showToast(hud, '⚡ OVERTAKE BOOST!'); }
+    else if (ev === 'shortcut') { sfxShortcut(audio); showToast(hud, '✂️ SHORTCUT! Potong hairpin'); }
+    else if (ev === 'shortcut-enter') { /* dirt rumble only: the cut pays on exit */ }
     else if (ev === 'near-miss') { sfxOvertake(audio); showToast(hud, '⚡ NEAR MISS +BOOST'); }
     else if (ev === 'perfect-brake') { sfxBrake(audio); showToast(hud, '🛑 PERFECT BRAKE +BOOST'); }
     else if (ev === 'weather-rain') { startRain(audio); showBanner(hud, 'LAP 2 — RAIN', 'Grip turun, jalan licin'); }

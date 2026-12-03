@@ -13,9 +13,11 @@
   <div id="hud" class="hidden">
     <div class="chip" id="hud-lap">LAP 1/3</div>
     <div class="chip" id="hud-pos">P8/8</div>
+    <div class="chip" id="hud-gap">GAP ▲ – ▼ –</div>
     <div class="chip" id="hud-weather">SUNNY</div>
     <div class="chip" id="hud-sector">PALM STRAIGHT</div>
     <div class="chip" id="hud-time">0:00.0</div>
+    <div class="chip" id="hud-sectors">S1 –</div>
     <div id="speed-box">
       <div id="hud-speed">0</div>
       <div id="speed-unit">km/h</div>
@@ -27,8 +29,9 @@
 
   <div id="banner"></div>
   <div id="toast"></div>
-  <div id="brake-chip" class="chip">⚠ BRAKE!</div>
+  <div id="brake-chip" class="chip">⚠ BRAKE</div>
   <div id="slip-chip" class="chip">SLIPSTREAM +BOOST</div>
+  <div id="duel-chip" class="chip">⚔ DUEL</div>
 
   <div id="countdown">
     <div class="light" id="light-1"></div>
@@ -82,7 +85,8 @@
     <h2>CARA MAIN</h2>
     <p><b>Tujuan:</b> finis 3 lap di posisi terbaik. Kamu start paling belakang (P8) — salip ketujuh rival sebelum garis finis.</p>
     <p><b>Rem lebih awal sebelum tikungan.</b> Chevron kuning di jalan menandai zona rem — turun di bawah 62% top speed sebelum tikungan untuk <b>PERFECT BRAKE +BOOST</b>. Drift (tahan SPACE sambil belok) mengisi meter boost — lepas di ujung tikungan untuk dorongan gratis.</p>
-    <p><b>Slipstream:</b> tempel di belakang rival untuk dapat kecepatan ekstra dan isi boost. <b>Boost pad</b> biru di trek mengisi meter +22. Salip dari jarak dekat untuk <b>NEAR MISS +BOOST</b>.</p>
+    <p><b>Slipstream:</b> tempel di belakang rival untuk dapat kecepatan ekstra dan isi boost. <b>DUEL:</b> dalam 0,7 detik di belakang rival, slipstream mengisi boost 2× lipat — salip dari duel untuk <b>OVERTAKE BOOST</b>. <b>Boost pad</b> biru di trek mengisi meter +22. Salip dari jarak dekat untuk <b>NEAR MISS +BOOST</b>.</p>
+    <p><b>Shortcut:</b> jalur tanah di kanan Volcano Hairpin (rambu SHORTCUT) memotong tikungan — lambat di tanah, tapi hemat ~1 detik. Jangan salah masuk kalau tidak siap.</p>
     <p><b>Cuaca berubah tiap lap:</b> Lap 1 cerah (grip penuh), lap 2 hujan (grip turun), lap 3 badai senja (lampu menyala, grip terendah).</p>
     <p><b>Keluar jalur</b> memperlambatmu; <b>tabrakan</b> memperlambat kedua mobil.</p>
     <p class="controls">↑/W gas · ↓/S rem · ←/→ setir · SPACE drift · SHIFT/klik boost · P jeda · M suara · R ulang · B/E kamera · Q minimap · H tutup</p>

@@ -5,7 +5,8 @@
 import { createRng, rngRange } from '../game/src/rng.js';
 import { buildTrack, segmentAt, sectorAt, trackLength, SEG_LEN, BOOST_ZONES, BRAKE_ZONES, brakeZoneAt } from '../game/src/track.js';
 import { CARS, CAR_LIST, createPlayer, updatePlayer, kmh } from '../game/src/player.js';
-import { RIVALS, createRivals } from '../game/src/rivals.js';
+import { RIVALS, createRivals, updateRivals } from '../game/src/rivals.js';
+import { SHORTCUT, shortcutZoneAt } from '../game/src/track.js';
 import { FEATS, checkFeats } from '../game/src/feats.js';
 import { createRace, stepRace, weatherForLap, TOTAL_LAPS, recomputePositions } from '../game/src/race.js';
 
@@ -65,7 +66,9 @@ const GAS = { ...IDLE, up: true };
   check('comet is fastest, turtle grippiest', CARS.comet.topSpeed > CARS.turtle.topSpeed && CARS.turtle.grip > CARS.comet.grip);
   check('7 rivals', RIVALS.length === 7);
   check('rivals have distinct skills', new Set(RIVALS.map((r) => r.skill)).size === 7);
-  check('21 feats defined', FEATS.length === 21, `got ${FEATS.length}`);
+  check('rivals have distinct silhouettes', new Set(RIVALS.map((r) => r.shape)).size === 7, RIVALS.map((r) => r.shape).join(','));
+  check('player cars have distinct silhouettes', new Set(CAR_LIST.map((c) => c.shape)).size === 4, CAR_LIST.map((c) => c.shape).join(','));
+  check('23 feats defined', FEATS.length === 23, `got ${FEATS.length}`);
   check('weather: lap 1 sunny grip 1.0', weatherForLap(1).grip === 1.0 && weatherForLap(1).name === 'SUNNY');
   check('weather: lap 2 rain grip 0.85', weatherForLap(2).grip === 0.85 && weatherForLap(2).rain === true);
   check('weather: lap 3 storm grip 0.78', weatherForLap(3).grip === 0.78 && weatherForLap(3).storm === true);
@@ -225,6 +228,117 @@ function raceWithSpeed(speed, x, z) {
   check('kmh readout: 8400 u/s = 336 km/h', kmh(8400) === 336, `got ${kmh(8400)}`);
 }
 
+{
+  // Rubber band v3: the same rival, same spot, but the player 30k ahead
+  // instead of 5k — the far-behind rival must accelerate clearly harder.
+  function rivalSpeedAfter(playerZ, rivalZ, steps) {
+    const race = createRace(5, 'gp', 'storm');
+    race.phase = 'racing';
+    race.player.z = playerZ;
+    race.player.lap = 1;
+    const r = race.rivals[0];
+    r.z = rivalZ; r.speed = 5000; r.lap = 1;
+    for (let i = 0; i < steps; i++) updateRivals(race, DT);
+    return r.speed;
+  }
+  const near = rivalSpeedAfter(100 * SEG_LEN + 5000, 100 * SEG_LEN, 30);
+  const far = rivalSpeedAfter(100 * SEG_LEN + 35000, 100 * SEG_LEN, 30);
+  check('rubber band: rival far behind accelerates harder', far > near + 100, `near ${near.toFixed(0)} far ${far.toFixed(0)}`);
+  // And a rival far ahead of the player eases off versus one just ahead.
+  // (Rival on the flat Palm Straight, seg 400, so the corner factor is 1
+  // in both cases and only the band differs.)
+  const justAhead = rivalSpeedAfter(400 * SEG_LEN - 4000, 400 * SEG_LEN, 30);
+  const farAhead = rivalSpeedAfter(400 * SEG_LEN - 34000, 400 * SEG_LEN, 30);
+  check('rubber band: rival far ahead eases off', farAhead < justAhead - 50, `justAhead ${justAhead.toFixed(0)} farAhead ${farAhead.toFixed(0)}`);
+}
+{
+  // Duel: a rival 0.25 s ahead on the player's line lights the duel,
+  // counts duel time, and charges the slipstream twice as fast.
+  const race = raceWithSpeed(6000, 0, 5000);
+  const rival = race.rivals[0];
+  rival.z = 5000 + 1500; rival.x = 0.05; rival.speed = 5500;
+  updatePlayer(race, GAS, DT);
+  check('duel engages within 0.7s of a rival', race.player.dueling === true && race.player.duelGap != null && race.player.duelGap < 0.7, `dueling ${race.player.dueling} gap ${race.player.duelGap}`);
+  check('duel time is counted', race.stats.duelTime > 0, `duelTime ${race.stats.duelTime}`);
+  const before = race.player.boost;
+  for (let i = 0; i < 60; i++) {
+    rival.z += 5500 * DT; // the rival keeps its pace, as in a real race
+    updatePlayer(race, GAS, DT);
+  }
+  check('duel slipstream charges boost twice as fast', race.player.boost > before + 15, `boost ${before} -> ${race.player.boost}`);
+}
+{
+  // Overtake boost: a duel pass (rival just ahead, offset so there is no
+  // shunt) fires 'duel-boost', leaves the player boosting, and counts.
+  const race = createRace(5, 'gp', 'storm');
+  race.phase = 'racing';
+  race.player.speed = 6000;
+  race.player.z = 6000;
+  race.stats.overtakeBoosts = 2; // one more duel pass earns Duelist
+  const rival = race.rivals[0];
+  rival.z = 7000; rival.x = 0.5; rival.speed = 3000; rival.lap = 1;
+  let fired = false;
+  for (let i = 0; i < 120; i++) {
+    stepRace(race, GAS, DT);
+    if (race.events.includes('duel-boost')) { fired = true; break; }
+  }
+  check('duel pass fires overtake boost', fired && race.stats.overtakeBoosts === 3, `events ${race.events.join(',')} boosts ${race.stats.overtakeBoosts}`);
+  check('overtake boost leaves the player boosting', race.player.boosting > 0, `boosting ${race.player.boosting}`);
+  check('duelist feat unlocks', race.featsUnlocked.includes('duelist'), race.featsUnlocked.join(','));
+}
+{
+  // Shortcut: steer wide right at the hairpin entry and the dirt lane
+  // jumps the car from segment 330 to segment 378.
+  check('shortcut zone is the hairpin dirt', shortcutZoneAt(320) === true && shortcutZoneAt(100) === false, `320 -> ${shortcutZoneAt(320)}`);
+  check('shortcut constants are sane', SHORTCUT.entrySeg < SHORTCUT.armSeg && SHORTCUT.armSeg < SHORTCUT.exitSeg, JSON.stringify(SHORTCUT));
+  const race = raceWithSpeed(6000, 0.95, 320 * SEG_LEN);
+  let jumped = false;
+  for (let i = 0; i < 60 * 6; i++) {
+    updatePlayer(race, { ...GAS, right: true }, DT);
+    if (race.events.includes('shortcut')) { jumped = true; break; }
+    if (race.player.z >= 378 * SEG_LEN) break;
+  }
+  check('shortcut cut jumps the hairpin', jumped && race.player.z >= 378 * SEG_LEN, `z ${Math.round(race.player.z)} events ${race.events.join(',')}`);
+  check('shortcut counts in stats', race.stats.shortcuts === 1, `shortcuts ${race.stats.shortcuts}`);
+  check('shortcut-scout feat unlocks', checkFeats(race).some((f) => f.id === 'shortcut-scout'), race.featsUnlocked.join(','));
+  // Bailing off the dirt before segment 330 cancels the cut.
+  const bail = raceWithSpeed(6000, 0.95, 320 * SEG_LEN);
+  for (let i = 0; i < 60; i++) updatePlayer(bail, { ...GAS, left: true }, DT);
+  check('bailing off the dirt cancels the shortcut', bail.player.onShortcut === false && bail.stats.shortcuts === 0, `onShortcut ${bail.player.onShortcut} shortcuts ${bail.stats.shortcuts}`);
+  // The dirt is slow: riding it caps the speed well under top speed.
+  const dirt = raceWithSpeed(7000, 0.95, 320 * SEG_LEN);
+  for (let i = 0; i < 30; i++) updatePlayer(dirt, { ...GAS, right: true }, DT);
+  check('shortcut dirt caps speed', dirt.player.speed < dirt.player.car.topSpeed * 0.6, `speed ${Math.round(dirt.player.speed)}`);
+}
+{
+  // Live GAP: seconds to the car ahead and the car behind.
+  const race = createRace(5, 'gp', 'storm');
+  race.phase = 'racing';
+  race.player.speed = 6000;
+  race.player.z = 6000;
+  const rival = race.rivals[0];
+  rival.z = 6000 + 4800; rival.x = 0; rival.speed = 6000; rival.lap = 1;
+  stepRace(race, IDLE, DT);
+  check('gap ahead is ~0.8s for a rival 4800u ahead', race.gapAheadSec != null && Math.abs(race.gapAheadSec - 0.8) < 0.2, `gapAhead ${race.gapAheadSec}`);
+  check('gap behind is positive with a rival behind', race.gapBehindSec != null && race.gapBehindSec > 0, `gapBehind ${race.gapBehindSec}`);
+}
+{
+  // Sector splits: crossing from S1 into S2 banks the S1 time.
+  const race = createRace(5, 'gp', 'storm');
+  race.phase = 'racing';
+  race.player.z = 319 * SEG_LEN;
+  race.player.speed = 6000;
+  race.sectorStart = 10;
+  race.time = 22;
+  let split = null;
+  for (let i = 0; i < 120; i++) {
+    stepRace(race, GAS, DT);
+    if (race.sectorSplits.length > 0) { split = race.sectorSplits[0]; break; }
+  }
+  check('sector split banks S1 time', split && split.sector === 'PALM STRAIGHT' && split.time > 10, JSON.stringify(split));
+  check('first sector split has no delta yet', split && split.delta === null, JSON.stringify(split));
+}
+
 // ---------- unit: feats ----------
 {
   const race = createRace(9, 'gp', 'storm');
@@ -335,17 +449,53 @@ function botRun(seed, carId = 'comet', maxSteps = 60 * 300) {
 const botRuns = Number(process.argv[2] ?? '24');
 let finishes = 0;
 let wins = 0;
+const spreads = [];   // P1-P8 field spread at the player's finish, seconds
+const tightRuns = []; // runs where a rival stayed < 0.45 s away on average
+const posChangesAll = [];
 for (let i = 0; i < botRuns; i++) {
-  const { race, steps } = botRun(1000 + i * 17);
+  const race = createRace(1000 + i * 17, 'gp', 'comet');
+  let steps = 0;
+  let changes = 0, lastPos = 8;
+  let nearSamples = [];
+  while (race.phase !== 'finished' && steps < 60 * 300) {
+    stepRace(race, race.phase === 'racing' ? botInput(race) : IDLE, DT);
+    steps++;
+    if (race.phase === 'racing' && race.player.position !== lastPos) { changes++; lastPos = race.player.position; }
+    if (steps % 600 === 0 && race.phase === 'racing') {
+      const pp = (race.player.lap - 1) * race.track.length + race.player.z;
+      let nearest = Infinity;
+      for (const c of [race.player, ...race.rivals]) {
+        const v = (c.lap - 1) * race.track.length + c.z;
+        if (v !== pp) nearest = Math.min(nearest, Math.abs(v - pp));
+      }
+      nearSamples.push(nearest);
+    }
+  }
   const done = race.phase === 'finished';
-  if (done) finishes++;
-  if (done && race.results.position === 1) wins++;
-  console.log(`BOT run ${i + 1}: ${race.phase} pos ${race.results?.position ?? '-'} time ${race.time.toFixed(1)}s laps ${race.player.lapTimes.length} steps ${steps}`);
+  if (done) {
+    finishes++;
+    if (race.results.position === 1) wins++;
+    const progs = [race.player, ...race.rivals].map((c) => (c.lap - 1) * race.track.length + c.z);
+    const spreadSec = (Math.max(...progs) - Math.min(...progs)) / 8000;
+    spreads.push(spreadSec);
+    const avgNear = nearSamples.length ? nearSamples.reduce((a, b) => a + b, 0) / nearSamples.length / 8000 : 99;
+    if (avgNear < 0.45) tightRuns.push(i + 1);
+    posChangesAll.push(changes);
+    console.log(`BOT run ${i + 1}: ${race.phase} pos ${race.results?.position ?? '-'} time ${race.time.toFixed(1)}s laps ${race.player.lapTimes.length} steps ${steps} spread ${spreadSec.toFixed(2)}s avgNearest ${avgNear.toFixed(2)}s posChanges ${changes}`);
+  } else {
+    console.log(`BOT run ${i + 1}: NOT FINISHED steps ${steps}`);
+  }
 }
+const avgSpread = spreads.length ? spreads.reduce((a, b) => a + b, 0) / spreads.length : 99;
+const avgPosChanges = posChangesAll.length ? posChangesAll.reduce((a, b) => a + b, 0) / posChangesAll.length : 0;
 console.log(`BOT finish rate: ${finishes}/${botRuns} (target >= 60%)`);
-console.log(`BOT win rate: ${wins}/${botRuns} (target >= 25%)`);
+console.log(`BOT win rate: ${wins}/${botRuns} (target >= 25%, band 50-75%)`);
+console.log(`BOT field spread at finish: avg ${avgSpread.toFixed(2)}s (v2 baseline 8.45s)`);
+console.log(`BOT tight runs (rival < 0.45s away on avg): ${tightRuns.length}/${botRuns} (v2 baseline 13/24)`);
+console.log(`BOT position changes per run: avg ${avgPosChanges.toFixed(1)} (v2 baseline 65.3)`);
 check('bot finishes 3 laps in >=60% of runs', finishes / botRuns >= 0.6, `${finishes}/${botRuns}`);
 check('bot wins (P1) in >=25% of runs', wins / botRuns >= 0.25, `${wins}/${botRuns}`);
+check('bot field stays closer than v2 (avg spread < 8.45s)', avgSpread < 8.45, `avg ${avgSpread.toFixed(2)}s`);
 
 console.log(`\nHARNESS: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

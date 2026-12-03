@@ -1,10 +1,10 @@
-// MONSOON GP — feats: 21 achievements, checked every step of a race.
+// MONSOON GP — feats: 23 achievements, checked every step of a race.
 // A feat fires once, the first time its condition is true; the race keeps
 // the list so the results screen and the HUD toasts can show them.
 // Pure logic: no DOM, no canvas.
 // SPDX-License-Identifier: MIT
 
-/** All 21 feats: id, name, and what unlocks it. */
+/** All 23 feats: id, name, and what unlocks it. */
 export const FEATS = [
   { id: 'first-blood', name: 'First Blood', desc: 'Salip rival pertama.' },
   { id: 'brake-master', name: 'Brake Master', desc: 'Rem sempurna sebelum tikungan (perfect brake).' },
@@ -27,6 +27,8 @@ export const FEATS = [
   { id: 'podium', name: 'Podium', desc: 'Finis 3 besar di Grand Prix.' },
   { id: 'champion', name: 'Champion', desc: 'Menang Grand Prix.' },
   { id: 'time-trialist', name: 'Time Trialist', desc: 'Satu lap di bawah 32 detik di Time Trial.' },
+  { id: 'duelist', name: 'Duelist', desc: '3 overtake boost dari duel dalam satu balapan.' },
+  { id: 'shortcut-scout', name: 'Shortcut Scout', desc: 'Potong Volcano Hairpin lewat jalur tanah.' },
 ];
 
 function lapOf(race, car) {
@@ -56,6 +58,8 @@ const CHECKS = {
   'podium': (r) => r.phase === 'finished' && r.results && r.results.position <= 3,
   'champion': (r) => r.phase === 'finished' && r.results && r.results.position === 1,
   'time-trialist': (r) => r.mode === 'tt' && r.player.bestLap != null && r.player.bestLap < 32,
+  'duelist': (r) => r.stats.overtakeBoosts >= 3,
+  'shortcut-scout': (r) => r.stats.shortcuts >= 1,
 };
 
 /**

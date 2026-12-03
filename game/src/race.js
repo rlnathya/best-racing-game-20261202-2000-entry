@@ -2,7 +2,7 @@
 // positions, results and the per-step driver the loop and the harness share.
 // Pure logic: no DOM, no canvas.
 // SPDX-License-Identifier: MIT
-import { buildTrack, segmentAt, sectorAt } from './track.js';
+import { buildTrack, segmentAt, sectorAt, sectorIndexAt } from './track.js';
 import { createPlayer, updatePlayer } from './player.js';
 import { createRivals, updateRivals } from './rivals.js';
 import { createRng } from './rng.js';
@@ -41,6 +41,10 @@ function freshStats() {
     offRoadTime: 0,
     topKmh: 0,
     hairpinDrift: false,
+    duelTime: 0,         // seconds spent duelling a rival within 0.7 s
+    overtakeBoosts: 0,   // passes that paid an OVERTAKE BOOST
+    shortcuts: 0,        // hairpin cuts completed
+    shortcutTime: 0,     // seconds riding the shortcut dirt
     ledEndOfLap2: false,
     ledEndOfLap3: false,
     endOfLap1Position: null,
@@ -84,6 +88,13 @@ export function createRace(seed, mode = 'gp', carId = 'storm') {
     // (recomputed every physics step in updatePlayer; false on the grid)
     brakeArm: null,  // {zone, lap} while a perfect-brake attempt is live
     lastOvertake: null, // {from, to} of the latest position gain
+    lastDuelAt: -99, // race.time of the last step spent duelling
+    gapAheadSec: null, // seconds to the car ahead (live GAP HUD)
+    gapBehindSec: null, // seconds to the car behind
+    currentSector: 0, // sector index the player is in (0..2)
+    sectorStart: 0,   // race.time when the current sector started
+    sectorSplits: [], // {sector, time, delta} per completed sector
+    bestSectors: [null, null, null], // best time per sector
   };
   recomputePositions(race);
   return race;
@@ -217,9 +228,60 @@ export function stepRace(race, input, dt) {
     race.stats.overtakes += gained;
     race.stats.overtakesThisLap += gained;
     race.lastOvertake = { from: posBefore, to: p.position };
-    race.events.push('overtake');
+    // OVERTAKE BOOST: the pass lands within 1.5 s of a duel — the driver
+    // was right on the rival's bumper, so the pass itself fires a short
+    // boost (the duel is latched, because at the exact moment of the pass
+    // the rival is already alongside, not ahead any more).
+    if (race.time - race.lastDuelAt < 1.5) {
+      p.boosting = Math.max(p.boosting, 1.2);
+      p.boost = Math.min(100, p.boost + 15);
+      race.stats.overtakeBoosts++;
+      race.events.push('overtake');
+      race.events.push('duel-boost');
+    } else {
+      race.events.push('overtake');
+    }
   }
   if (p.position === race.rivals.length + 1) race.stats.wasLast = true;
+
+  // Live GAP: seconds to the car directly ahead and directly behind, so
+  // the driver always sees how close the fight is.
+  if (race.rivals.length > 0) {
+    const myProg = progressOf(p, race.track.length);
+    let ahead = null, behind = null;
+    for (const c of race.rivals) {
+      if (c.finished) continue;
+      const d = progressOf(c, race.track.length) - myProg;
+      if (d > 0 && (ahead == null || d < ahead)) ahead = d;
+      if (d < 0 && (behind == null || d > behind)) behind = d;
+    }
+    const ref = Math.max(1500, p.speed);
+    race.gapAheadSec = ahead == null ? null : ahead / ref;
+    race.gapBehindSec = behind == null ? null : -behind / ref;
+  } else {
+    race.gapAheadSec = null;
+    race.gapBehindSec = null;
+  }
+
+  // Sector splits: crossing into a new sector banks the time spent in
+  // the one just left, against the best time for that sector.
+  if (race.phase === 'racing') {
+    const si = sectorIndexAt(race.track, p.z);
+    if (si !== race.currentSector) {
+      const spent = race.time - race.sectorStart;
+      const prev = race.currentSector;
+      const best = race.bestSectors[prev];
+      race.sectorSplits.push({
+        sector: race.track.sectors[prev].name,
+        time: spent,
+        delta: best == null ? null : spent - best,
+      });
+      if (race.sectorSplits.length > 6) race.sectorSplits.shift();
+      if (best == null || spent < best) race.bestSectors[prev] = spent;
+      race.currentSector = si;
+      race.sectorStart = race.time;
+    }
+  }
 
   // Hairpin hero: drifting inside the Volcano Hairpin sector.
   if (p.drifting && sectorAt(race.track, p.z) === 'VOLCANO HAIRPIN') {

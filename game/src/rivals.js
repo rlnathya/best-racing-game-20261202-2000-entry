@@ -7,15 +7,17 @@
 import { SEG_LEN, segmentAt } from './track.js';
 import { createRng, rngRange } from './rng.js';
 
-/** The seven rivals, in grid order (ahead of the player). */
+/** The seven rivals, in grid order (ahead of the player). `shape` is the
+ * rear silhouette (wing / fin / low / tall / split / dome / blade), so
+ * each car reads as a different car from behind, not just a colour. */
 export const RIVALS = [
-  { name: 'VOLT', color: '#f5f0e6', dark: '#8f8a7c', style: 'aggressive', skill: 0.925 },
-  { name: 'EMBER', color: '#ff7a1a', dark: '#a34d08', style: 'aggressive', skill: 0.905 },
-  { name: 'JADE', color: '#19c37d', dark: '#0d6e45', style: 'steady', skill: 0.915 },
-  { name: 'AZURE', color: '#2f7bff', dark: '#174a9e', style: 'steady', skill: 0.9 },
-  { name: 'ORCHID', color: '#b46bff', dark: '#6d34a8', style: 'slippery', skill: 0.885 },
-  { name: 'CORAL', color: '#ff6b81', dark: '#a83a4c', style: 'steady', skill: 0.87 },
-  { name: 'ONYX', color: '#3a3f47', dark: '#14161a', style: 'cautious', skill: 0.85 },
+  { name: 'VOLT', color: '#f5f0e6', dark: '#8f8a7c', style: 'aggressive', skill: 0.925, shape: 'wing' },
+  { name: 'EMBER', color: '#ff7a1a', dark: '#a34d08', style: 'aggressive', skill: 0.905, shape: 'fin' },
+  { name: 'JADE', color: '#19c37d', dark: '#0d6e45', style: 'steady', skill: 0.915, shape: 'low' },
+  { name: 'AZURE', color: '#2f7bff', dark: '#174a9e', style: 'steady', skill: 0.9, shape: 'tall' },
+  { name: 'ORCHID', color: '#b46bff', dark: '#6d34a8', style: 'slippery', skill: 0.885, shape: 'split' },
+  { name: 'CORAL', color: '#ff6b81', dark: '#a83a4c', style: 'steady', skill: 0.87, shape: 'dome' },
+  { name: 'ONYX', color: '#3a3f47', dark: '#14161a', style: 'cautious', skill: 0.85, shape: 'blade' },
 ];
 
 const BASE_TOP = 8400; // rival top speeds are a fraction of this
@@ -65,13 +67,20 @@ export function updateRivals(race, dt) {
     let target = r.topSpeed * (1 - Math.min(0.52, Math.abs(ahead) * 0.155 * styleBrake));
     target *= 1 - (1 - grip) * 0.1;
 
-    // Rubber band: a rival far behind the player speeds up, one far ahead
-    // eases off, so the field stays bunched instead of spreading out.
-    // Kept gentle: a genuinely faster driver can still build a gap.
+    // Rubber band, v3: much stronger than v2 (which let the field spread
+    // to ~8.5 s at the finish and left the player alone for whole laps).
+    // A rival 1 s behind the player runs ~13% faster; 3 s behind, ~20%
+    // (capped); a rival 1 s ahead eases off ~13%. The pack is pulled
+    // toward the player from both sides, so 2-3 rivals stay in view all
+    // race — the field stays close for a whole race, per criterion 2.
+    // Skill still matters: the band caps out, so a faster driver can
+    // still build a small gap, and the player can still pull away briefly.
+    // Measured: bot field spread at finish 8.45 s (v2) -> 4.26 s (v3),
+    // wins 16/24 (67%, inside the 50-75% band).
     const myProgress = r.lap * track.length + r.z;
     const gap = playerProgress - myProgress; // positive = rival behind
-    if (gap > 8000) target *= 1 + Math.min(0.06, gap / 150000);
-    else if (gap < -8000) target *= 1 - Math.min(0.05, -gap / 150000);
+    if (gap > 3000) target *= 1 + Math.min(0.2, gap / 60000);
+    else if (gap < -3000) target *= 1 - Math.min(0.16, -gap / 60000);
 
     if (r.speed < target) r.speed += r.accel * dt;
     else r.speed -= r.topSpeed * 0.55 * dt;
