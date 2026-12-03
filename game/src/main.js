@@ -7,7 +7,7 @@ import { createRace, stepRace, TOTAL_LAPS } from './race.js';
 import { renderRace } from './render.js';
 import { createHud, updateHud, drawMinimap, showBanner, showToast, showCountdown, hideCountdown, showResults, fmtTime } from './hud.js';
 import { createInput, attachInput, readInput, consumePressed, clearPressed } from './input.js';
-import { createAudio, unlockAudio, setMuted, startEngine, setEngine, stopEngine, startRain, stopRain, sfxSkid, sfxBoost, sfxCountdown, sfxCheckpoint, sfxFinish, sfxThunder, SFX } from './audio.js';
+import { createAudio, unlockAudio, setMuted, startEngine, setEngine, stopEngine, startRain, stopRain, sfxSkid, sfxBoost, sfxCountdown, sfxCheckpoint, sfxFinish, sfxThunder, sfxBrake, sfxOvertake, SFX } from './audio.js';
 import { CAR_LIST } from './player.js';
 import { FEATS } from './feats.js';
 import { stageShot, SHOT_NAMES } from './shots.js';
@@ -132,7 +132,14 @@ function drainEvents() {
     else if (ev === 'boost') sfxBoost(audio);
     else if (ev === 'pad') sfxBoost(audio);
     else if (ev === 'lap') sfxCheckpoint(audio);
-    else if (ev === 'collision') sfxSkid(audio);
+    else if (ev === 'collision') { sfxSkid(audio); showToast(hud, '💥 BUMP!'); }
+    else if (ev === 'overtake') {
+      sfxOvertake(audio);
+      const o = race.lastOvertake;
+      showToast(hud, o ? `🏁 OVERTAKE! P${o.from} → P${o.to}` : '🏁 OVERTAKE!');
+    }
+    else if (ev === 'near-miss') { sfxOvertake(audio); showToast(hud, '⚡ NEAR MISS +BOOST'); }
+    else if (ev === 'perfect-brake') { sfxBrake(audio); showToast(hud, '🛑 PERFECT BRAKE +BOOST'); }
     else if (ev === 'weather-rain') { startRain(audio); showBanner(hud, 'LAP 2 — RAIN', 'Grip turun, jalan licin'); }
     else if (ev === 'weather-storm') { showBanner(hud, 'LAP 3 — DUSK STORM', 'Lampu menyala, grip terendah'); }
     else if (ev === 'final-lap') showBanner(hud, 'FINAL LAP', 'Satu putaran lagi!');
@@ -214,7 +221,7 @@ function frame(now) {
     const shotRace = race;
     if (shotRace) {
       if (shotRace.flash > 0) shotRace.flash = Math.max(0, shotRace.flash - dt * 2.2);
-      renderRace(ctx, shotRace, { w: W, h: H, time: viewTime, camFar: false, camHigh: false, lean: 0, braking: false, camZOff: shotRace.camZOff || 0 });
+      renderRace(ctx, shotRace, { w: W, h: H, time: viewTime, camFar: false, camHigh: false, lean: 0, braking: false, camZOff: shotRace.camZOff || 0, shake: shotRace.shake || 0 });
       updateHud(hud, shotRace);
       if (shotRace.phase === 'countdown') showCountdown(hud, shotRace);
       else hideCountdown(hud);
@@ -263,6 +270,7 @@ function frame(now) {
     w: W, h: H, time: viewTime, camFar, camHigh,
     lean: (driving.right ? 1 : 0) - (driving.left ? 1 : 0),
     braking: driving.down,
+    shake: race.shake || 0, // boost jolt / collision jolt, decayed in stepRace
   });
   updateHud(hud, race);
   minimapTimer += dt;

@@ -167,16 +167,21 @@ function drawSprite(ctx, kind, x, y, s, time) {
   // 'gantry' is drawn by drawGantry, not here.
 }
 
-/** The checkered start/finish gantry across the road. */
+/** The checkered start/finish gantry across the road.
+ * The name sits on a dark plate ABOVE the checkered bar, in the sky —
+ * never inside the bar (where the countdown lights used to cover it)
+ * and never below it (where the grid cars cover it) — so "MONSOON GP"
+ * always reads in full on the cover shot. */
 function drawGantry(ctx, x1, y1, w1, x2, y2, w2) {
   const poleH = (y1 - y2) * 0 + Math.max(10, w1 * 0.55);
+  const topH = poleH * 1.38; // poles rise past the bar to hold the plate
   ctx.strokeStyle = '#222';
   ctx.lineWidth = Math.max(2, w1 * 0.03);
   ctx.beginPath();
   ctx.moveTo(x1 - w1 * 1.05, y1);
-  ctx.lineTo(x1 - w1 * 1.05, y1 - poleH);
+  ctx.lineTo(x1 - w1 * 1.05, y1 - topH);
   ctx.moveTo(x1 + w1 * 1.05, y1);
-  ctx.lineTo(x1 + w1 * 1.05, y1 - poleH);
+  ctx.lineTo(x1 + w1 * 1.05, y1 - topH);
   ctx.stroke();
   const cells = 10;
   const bw = (w1 * 2.1) / cells;
@@ -184,12 +189,14 @@ function drawGantry(ctx, x1, y1, w1, x2, y2, w2) {
     ctx.fillStyle = i % 2 === 0 ? '#111' : '#f5f5f5';
     ctx.fillRect(x1 - w1 * 1.05 + i * bw, y1 - poleH, bw, poleH * 0.32);
   }
+  // Dark name plate above the checkered bar, white text on it.
   ctx.fillStyle = '#111';
+  ctx.fillRect(x1 - w1 * 1.05, y1 - poleH * 1.36, w1 * 2.1, poleH * 0.34);
+  ctx.fillStyle = '#fff';
   ctx.font = `bold ${Math.max(10, w1 * 0.09)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff';
-  ctx.fillText('MONSOON GP', x1, y1 - poleH * 0.84);
+  ctx.fillText('MONSOON GP', x1, y1 - poleH * 1.19);
 }
 
 /**
@@ -203,6 +210,15 @@ export function renderRace(ctx, race, view) {
   const H = view.h;
   const track = race.track;
   const p = race.player;
+  // Camera shake: a boost or a shunt jolts the whole frame a few pixels.
+  const shake = view.shake || 0;
+  ctx.save();
+  if (shake > 0.01) {
+    ctx.translate(
+      Math.sin(view.time * 91) * shake * 9,
+      Math.cos(view.time * 113) * shake * 6,
+    );
+  }
   const look = WEATHER_LOOK[race.weather.name] || WEATHER_LOOK.SUNNY;
   const focal = (H * 0.5) / Math.tan(((view.camFar ? 112 : 100) / 2) * Math.PI / 180);
   const camHeight = view.camHigh ? 1500 : 1050;
@@ -331,11 +347,31 @@ export function renderRace(ctx, race, view) {
     }
     quad(ctx, x1 - w1 * 0.97, y1, w1 * 0.015, x2 - w2 * 0.97, y2, w2 * 0.015, 'rgba(255,255,255,0.6)');
     quad(ctx, x1 + w1 * 0.97, y1, w1 * 0.015, x2 + w2 * 0.97, y2, w2 * 0.015, 'rgba(255,255,255,0.6)');
-    // Boost-pad chevrons, kept small so they read at any distance.
-    if (seg.boostPad && seg.index % 4 === 0) {
-      const ch = Math.min(w1 * 0.14, 30); // chevron height, capped
-      const cw = Math.min(w1 * 0.4, 130); // chevron half-width, capped
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    // Boost-pad chevrons: big, cyan and pulsing, so the pad reads as a
+    // pad on the road — not just a tinted stretch of asphalt.
+    if (seg.boostPad && seg.index % 3 === 0) {
+      const pulse = 0.6 + 0.4 * Math.sin(view.time * 6 + seg.index * 0.7);
+      const ch = Math.min(w1 * 0.22, 46); // chevron height, capped
+      const cw = Math.min(w1 * 0.5, 170); // chevron half-width, capped
+      for (let k = 0; k < 2; k++) {
+        const oy = -k * ch * 0.9;
+        ctx.fillStyle = k === 0 ? `rgba(34, 230, 255, ${0.35 * pulse})` : `rgba(190, 250, 255, ${pulse})`;
+        ctx.beginPath();
+        ctx.moveTo(x1 - cw, y1 - ch * 0.4 + oy);
+        ctx.lineTo(x1, y1 - ch + oy);
+        ctx.lineTo(x1 + cw, y1 - ch * 0.4 + oy);
+        ctx.lineTo(x1 + cw, y1 + oy);
+        ctx.lineTo(x1, y1 - ch * 0.55 + oy);
+        ctx.lineTo(x1 - cw, y1 + oy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Brake-zone chevrons: yellow, on the road before each big corner.
+    if (seg.brakeZone && seg.index % 3 === 0) {
+      const ch = Math.min(w1 * 0.2, 40);
+      const cw = Math.min(w1 * 0.42, 150);
+      ctx.fillStyle = 'rgba(255, 217, 74, 0.92)';
       ctx.beginPath();
       ctx.moveTo(x1 - cw, y1 - ch * 0.4);
       ctx.lineTo(x1, y1 - ch);
@@ -345,6 +381,15 @@ export function renderRace(ctx, race, view) {
       ctx.lineTo(x1 - cw, y1);
       ctx.closePath();
       ctx.fill();
+    }
+    // Skid streaks: while drifting, the car lays rubber on the nearest
+    // road slices, right under its rear wheels.
+    if (p.drifting && n <= 8) {
+      for (const lat of [p.x - 0.38, p.x + 0.38]) {
+        const sx1 = W / 2 + s1 * (seg.x1 + lat * ROAD_HALF - camX);
+        const sx2 = W / 2 + s2 * (seg.x2 + lat * ROAD_HALF - camX);
+        quad(ctx, sx1, y1, w1 * 0.035, sx2, y2, w2 * 0.035, 'rgba(20, 20, 24, 0.55)');
+      }
     }
     // Checkered start/finish line painted across the road.
     if (seg.index === 0) {
@@ -415,6 +460,39 @@ export function renderRace(ctx, race, view) {
     number: p.car.name.slice(0, 2),
   });
 
+  // Tyre smoke: puffs billowing off the rear wheels while drifting, and
+  // a fading trail for a beat after the drift ends (race.smoke is the
+  // logic-side record; the puffs below are its screen-space echo).
+  const smokeCount = p.drifting ? 7 : (race.smoke.length > 0 ? 4 : 0);
+  for (let i = 0; i < smokeCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const age = ((view.time * 1.6 + i * 0.35) % 1);
+    const px = carX + side * carW * (0.42 + age * 0.22) + Math.sin(view.time * 7 + i * 2.1) * 6;
+    const py = carY - carW * 0.08 - age * carW * 0.55;
+    const pr = carW * (0.05 + age * 0.13);
+    ctx.fillStyle = `rgba(228, 228, 228, ${0.5 * (1 - age)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Collision sparks: a star-burst at the car's flank while they last.
+  // Sparks alternate flanks by seed, so a shunt on either side reads.
+  for (const s of race.sparks) {
+    const sx = carX + (s.seed % 2 === 0 ? -1 : 1) * carW * 0.42;
+    const sy = carY - carW * 0.3;
+    for (let k = 0; k < 5; k++) {
+      const a = (s.seed * 1.3 + k * (Math.PI * 2 / 5));
+      const len = carW * 0.22 * s.life;
+      ctx.strokeStyle = `rgba(255, ${200 + Math.floor(40 * s.life)}, 60, ${s.life})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.cos(a) * len, sy + Math.sin(a) * len);
+      ctx.stroke();
+    }
+  }
+
   // ---- weather overlays ----
   if (look.fog) {
     ctx.fillStyle = look.fog;
@@ -452,10 +530,10 @@ export function renderRace(ctx, race, view) {
     ctx.fillStyle = `rgba(255, 255, 255, ${race.flash * 0.4})`;
     ctx.fillRect(0, 0, W, H);
   }
-  // Speed lines at high speed.
-  const ratio = Math.min(1, p.speed / p.car.topSpeed);
-  if (ratio > 0.78 && race.phase === 'racing') {
-    ctx.strokeStyle = `rgba(255,255,255,${(ratio - 0.78) * 1.6})`;
+  // Speed lines at high speed (over 280 km/h): streaks at the edges.
+  const kmhNow = Math.round(p.speed * 0.04);
+  if (kmhNow > 280 && race.phase === 'racing') {
+    ctx.strokeStyle = `rgba(255,255,255,${Math.min(0.55, (kmhNow - 280) / 120 + 0.15)})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -467,4 +545,5 @@ export function renderRace(ctx, race, view) {
     }
     ctx.stroke();
   }
+  ctx.restore(); // undo the camera-shake translate
 }

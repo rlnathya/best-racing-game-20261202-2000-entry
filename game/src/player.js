@@ -2,7 +2,7 @@
 // Gas, brake, steering, drift-to-boost, boost pads, slipstream, off-road
 // slowdown and collisions. Pure logic: no DOM, no canvas.
 // SPDX-License-Identifier: MIT
-import { SEG_LEN, ROAD_HALF, segmentAt } from './track.js';
+import { SEG_LEN, ROAD_HALF, segmentAt, brakeZoneAt, BRAKE_ZONES, PERFECT_BRAKE_RATIO } from './track.js';
 
 /** The four cars the player can pick on the menu. */
 export const CARS = {
@@ -60,6 +60,7 @@ export function createPlayer(carId) {
     finishTime: null,
     finished: false,
     touching: new Set(), // rival names currently overlapping (one count per shunt)
+    nearMissed: new Set(), // rivals already counted for one near-miss pass
     onPad: false,
   };
 }
@@ -106,6 +107,34 @@ export function updatePlayer(race, input, dt) {
   const centrifugal = 0.45 * speedRatio * speedRatio * seg.curve / car.grip;
   p.x -= centrifugal * dt;
 
+  // --- brake zones: chevrons on the road before each big corner ---
+  // Entering a zone fast arms a perfect-brake attempt; dropping below
+  // the threshold before the corner entry pays +boost. Missing it (still
+  // fast at the entry) just disarms — the corner itself punishes speed.
+  const zone = brakeZoneAt(seg.index);
+  const threshold = car.topSpeed * PERFECT_BRAKE_RATIO;
+  const zoneAhead = zone == null && (() => {
+    for (let z = 0; z < BRAKE_ZONES.length; z++) {
+      const d = BRAKE_ZONES[z][0] - seg.index;
+      if (d > 0 && d <= 12) return true;
+    }
+    return false;
+  })();
+  race.brakeCue = (zone != null || zoneAhead) && p.speed > threshold;
+  if (zone != null) {
+    if (race.brakeArm == null && p.speed > threshold) {
+      race.brakeArm = { zone, lap: p.lap };
+    } else if (race.brakeArm != null && race.brakeArm.zone === zone && p.speed <= threshold) {
+      race.brakeArm = null;
+      p.boost = Math.min(100, p.boost + 18);
+      race.stats.perfectBrakes++;
+      race.events.push('perfect-brake');
+    }
+  } else if (race.brakeArm != null) {
+    // Left the zone (into the corner or past it): attempt over.
+    race.brakeArm = null;
+  }
+
   // --- drift: hold SPACE while turning at speed; it charges the boost ---
   const turning = input.left || input.right;
   p.drifting = Boolean(input.drift && turning && speedRatio > 0.35 && !p.offRoad);
@@ -113,6 +142,17 @@ export function updatePlayer(race, input, dt) {
     p.speed -= car.topSpeed * 0.22 * dt; // drift scrubs a little speed
     p.boost = Math.min(100, p.boost + (11 + Math.abs(seg.curve) * 2.2) * car.drift * dt);
     race.stats.driftTime += dt;
+    // Tyre smoke puffs and fading skid marks, so the drift reads on a
+    // silent screenshot as well as in motion.
+    if (race.time - (race.lastSmokeAt || -9) > 0.05) {
+      race.lastSmokeAt = race.time;
+      race.smoke.push({ x: p.x - 0.4, z: p.z - 120, life: 1 });
+      race.smoke.push({ x: p.x + 0.4, z: p.z - 120, life: 1 });
+      if (race.smoke.length > 48) race.smoke.splice(0, race.smoke.length - 48);
+    }
+    race.skidMarks.push({ x: p.x - 0.38, z: p.z, life: 1 });
+    race.skidMarks.push({ x: p.x + 0.38, z: p.z, life: 1 });
+    if (race.skidMarks.length > 90) race.skidMarks.splice(0, race.skidMarks.length - 90);
     if (race.time - (race.lastSkidAt || -9) > 0.28) {
       race.lastSkidAt = race.time;
       race.events.push('skid');
@@ -132,6 +172,7 @@ export function updatePlayer(race, input, dt) {
     if (!wasBoosting && p.boosting <= 0) {
       race.events.push('boost');
       race.stats.boostUses++;
+      race.shake = Math.max(race.shake || 0, 0.45);
     }
     p.boosting = Math.max(p.boosting, 0.25);
     p.boost = Math.max(0, p.boost - 42 * dt);
@@ -159,7 +200,7 @@ export function updatePlayer(race, input, dt) {
     if (dz > 200 && dz < 3600 && Math.abs(r.x - p.x) < 0.32) {
       p.slipstreaming = true;
       p.speed += 900 * dt;
-      p.boost = Math.min(100, p.boost + 8 * dt);
+      p.boost = Math.min(100, p.boost + 10 * dt);
       race.stats.slipTime += dt;
       break;
     }
@@ -169,12 +210,19 @@ export function updatePlayer(race, input, dt) {
   for (const r of race.rivals) {
     if (r.finished) continue;
     const dz = Math.abs(((r.z - p.z + track.length) % track.length + track.length / 2) % track.length - track.length / 2);
-    if (dz < 480 && Math.abs(r.x - p.x) < 0.3) {
+    const latGap = Math.abs(r.x - p.x);
+    if (dz < 480 && latGap < 0.3) {
       if (!p.touching.has(r.name)) {
         p.touching.add(r.name);
         race.stats.collisions++;
         race.stats.lapCollisions++;
         race.events.push('collision');
+        // Sparks + a camera jolt: the shunt must read on screen, not
+        // just as a speed loss.
+        for (let i = 0; i < 6; i++) {
+          race.sparks.push({ x: p.x + (r.x - p.x) / 2, z: p.z + 240, life: 1, seed: i });
+        }
+        race.shake = 1;
       }
       // Both cars scrub speed while they overlap; the player is capped
       // just under the rival's speed so a shunt costs real momentum.
@@ -185,6 +233,22 @@ export function updatePlayer(race, input, dt) {
       r.x -= shove * 0.36 * dt;
     } else {
       p.touching.delete(r.name);
+      // Near miss: flashing past a rival's flank without touching it
+      // pays a small boost — overtaking with inches to spare. The
+      // lateral window (0.30–0.62 road half-widths) sits just outside
+      // the collision window (under 0.30), so a pass is either a shunt
+      // or a near miss, never both at once.
+      const fwd = (r.z - p.z + track.length) % track.length;
+      if (fwd < 480 && fwd > 60 && latGap >= 0.3 && latGap < 0.62 && p.speed > r.speed) {
+        if (!p.nearMissed.has(r.name)) {
+          p.nearMissed.add(r.name);
+          p.boost = Math.min(100, p.boost + 12);
+          race.stats.nearMisses++;
+          race.events.push('near-miss');
+        }
+      } else if (fwd > 2000 || latGap > 1.2) {
+        p.nearMissed.delete(r.name);
+      }
     }
   }
 

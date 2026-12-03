@@ -30,6 +30,8 @@ export function createHud() {
     minimap: $('minimap'),
     banner: $('banner'),
     toast: $('toast'),
+    brakeChip: $('brake-chip'),
+    slipChip: $('slip-chip'),
     countdown: $('countdown'),
     lights: [$('light-1'), $('light-2'), $('light-3')],
     go: $('go-label'),
@@ -97,6 +99,11 @@ export function updateHud(hud, race) {
     hud.weather.className = 'chip weather-' + race.weather.name.split(' ')[0].toLowerCase();
   }
   if (hud.sector) hud.sector.textContent = sectorAt(race.track, race.player.z);
+  // Brake cue: flashing chip while the driver is too fast for the corner
+  // ahead; slipstream chip while drafting a rival for trickle boost.
+  // Both chips live inside #hud, so they only show while racing.
+  if (hud.brakeChip) hud.brakeChip.classList.toggle('show', race.phase === 'racing' && race.brakeCue === true);
+  if (hud.slipChip) hud.slipChip.classList.toggle('show', race.phase === 'racing' && race.player.slipstreaming === true);
 }
 
 /** Draw the track outline and the car dots on the minimap canvas. */

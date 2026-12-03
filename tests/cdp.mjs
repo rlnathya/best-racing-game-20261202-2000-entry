@@ -166,6 +166,7 @@ for (const k of Object.keys(startsAfter)) liveStarts[k] = startsAfter[k] - (star
 console.log('SFX starts during real play:', JSON.stringify(liveStarts));
 
 // ---- 3. SFX probe: call every SFX, count oscillator starts ----
+// v2 adds sfxBrake (perfect brake) and sfxOvertake (overtake / near miss).
 await evalJs('window.__mgpAudio.muted = false');
 const probe = await evalJs(`(() => {
   const a = window.__mgpAudio;
@@ -176,6 +177,7 @@ const probe = await evalJs(`(() => {
   const s = window.__mgpSfx;
   s.sfxEngine(a); s.sfxSkid(a); s.sfxBoost(a); s.sfxCountdown(a);
   s.sfxCheckpoint(a); s.sfxFinish(a); s.sfxRain(a); s.sfxThunder(a);
+  s.sfxBrake(a); s.sfxOvertake(a);
   return new Promise(res => setTimeout(() => {
     const after = { ...a.starts };
     const out = {};

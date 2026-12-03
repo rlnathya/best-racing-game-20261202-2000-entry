@@ -3,7 +3,7 @@
 // Exit 0 only when every check passes.
 // SPDX-License-Identifier: MIT
 import { createRng, rngRange } from '../game/src/rng.js';
-import { buildTrack, segmentAt, sectorAt, trackLength, SEG_LEN, BOOST_ZONES } from '../game/src/track.js';
+import { buildTrack, segmentAt, sectorAt, trackLength, SEG_LEN, BOOST_ZONES, BRAKE_ZONES, brakeZoneAt } from '../game/src/track.js';
 import { CARS, CAR_LIST, createPlayer, updatePlayer, kmh } from '../game/src/player.js';
 import { RIVALS, createRivals } from '../game/src/rivals.js';
 import { FEATS, checkFeats } from '../game/src/feats.js';
@@ -46,6 +46,14 @@ const GAS = { ...IDLE, up: true };
   check('track closes laterally (last x2 ~ 0)', Math.abs(last.x2) < 1, `x2 ${last.x2}`);
   // Final heading = the last segment's step plus its own curve.
   check('track closes in heading (final dx ~ 0)', Math.abs((last.x2 - last.x1) + last.curve) < 0.01, `dx ${(last.x2 - last.x1) + last.curve}`);
+  const zones = BRAKE_ZONES;
+  check('3 brake zones defined', zones.length === 3, `got ${zones.length}`);
+  const flagged = t.segments.filter((s) => s.brakeZone).length;
+  check('brake-zone segments are flagged', flagged === zones.reduce((a, [f, to]) => a + (to - f + 1), 0), `got ${flagged}`);
+  check('brakeZoneAt finds the hairpin zone', brakeZoneAt(300) === 0 && brakeZoneAt(100) === null, `300 -> ${brakeZoneAt(300)}`);
+  // Every brake zone ends one segment before a real corner (|curve| >= 3).
+  const cornerEntry = zones.every(([f, to]) => Math.abs(t.segments[to + 1].curve) >= 3);
+  check('each brake zone leads into a real corner', cornerEntry);
   const t2 = buildTrack(1);
   check('same seed builds the same track', JSON.stringify(t.segments.map((s) => s.sprites)) === JSON.stringify(t2.segments.map((s) => s.sprites)));
 }
@@ -57,7 +65,7 @@ const GAS = { ...IDLE, up: true };
   check('comet is fastest, turtle grippiest', CARS.comet.topSpeed > CARS.turtle.topSpeed && CARS.turtle.grip > CARS.comet.grip);
   check('7 rivals', RIVALS.length === 7);
   check('rivals have distinct skills', new Set(RIVALS.map((r) => r.skill)).size === 7);
-  check('20 feats defined', FEATS.length === 20, `got ${FEATS.length}`);
+  check('21 feats defined', FEATS.length === 21, `got ${FEATS.length}`);
   check('weather: lap 1 sunny grip 1.0', weatherForLap(1).grip === 1.0 && weatherForLap(1).name === 'SUNNY');
   check('weather: lap 2 rain grip 0.85', weatherForLap(2).grip === 0.85 && weatherForLap(2).rain === true);
   check('weather: lap 3 storm grip 0.78', weatherForLap(3).grip === 0.78 && weatherForLap(3).storm === true);
@@ -133,6 +141,84 @@ function raceWithSpeed(speed, x, z) {
   updatePlayer(race, GAS, DT);
   check('slipstream engages behind a rival', race.player.slipstreaming === true);
   check('slipstream time is counted', race.stats.slipTime > 0);
+}
+{
+  // BRAKE! cue lights while approaching a corner too fast.
+  const race = raceWithSpeed(7000, 0, 300 * SEG_LEN);
+  updatePlayer(race, GAS, DT);
+  check('brake cue shows in a brake zone at speed', race.brakeCue === true, `brakeCue ${race.brakeCue}`);
+  const slow = raceWithSpeed(4000, 0, 300 * SEG_LEN);
+  updatePlayer(slow, GAS, DT);
+  check('brake cue stays off when slow enough', slow.brakeCue === false, `brakeCue ${slow.brakeCue}`);
+}
+{
+  // Perfect brake: brake inside the zone, drop under the threshold
+  // before the corner entry, and the meter fills + an event fires.
+  const race = raceWithSpeed(7000, 0, 300 * SEG_LEN);
+  const before = race.player.boost;
+  let fired = false;
+  for (let i = 0; i < 60 * 3; i++) {
+    updatePlayer(race, { ...IDLE, down: true }, DT);
+    if (race.events.includes('perfect-brake')) { fired = true; break; }
+    if (segmentAt(race.track, race.player.z).index > 319) break;
+  }
+  check('perfect brake fires in the zone', fired, `events ${race.events.join(',')}`);
+  check('perfect brake fills the boost meter', race.player.boost >= before + 10, `boost ${before} -> ${race.player.boost}`);
+  check('perfect brake counts in stats', race.stats.perfectBrakes === 1, `perfectBrakes ${race.stats.perfectBrakes}`);
+  const fresh = checkFeats(race);
+  check('brake-master feat unlocks', fresh.some((f) => f.id === 'brake-master'), fresh.map((f) => f.id).join(','));
+}
+{
+  // Overtake: passing a rival gains a position, fires the event and
+  // records the from -> to for the toast.
+  const race = createRace(5, 'gp', 'storm');
+  race.phase = 'racing';
+  race.player.speed = 6000;
+  race.player.z = 6000; // ahead of the whole grid's tail
+  stepRace(race, IDLE, DT);
+  check('overtake event fires on a position gain', race.events.includes('overtake'), `events ${race.events.join(',')}`);
+  check('overtake records from -> to', race.lastOvertake && race.lastOvertake.to < race.lastOvertake.from, JSON.stringify(race.lastOvertake));
+  check('overtake counts in stats', race.stats.overtakes >= 1, `overtakes ${race.stats.overtakes}`);
+}
+{
+  // Near miss: flashing past a rival's flank at close range pays boost.
+  const race = raceWithSpeed(6000, 0, 5000);
+  const rival = race.rivals[0];
+  rival.z = 5300; rival.x = 0.45; rival.speed = 5000;
+  const before = race.player.boost;
+  updatePlayer(race, GAS, DT);
+  check('near miss fires without a collision', race.events.includes('near-miss') && race.stats.collisions === 0, `events ${race.events.join(',')} collisions ${race.stats.collisions}`);
+  check('near miss adds boost', race.player.boost > before, `boost ${before} -> ${race.player.boost}`);
+  check('near miss counts in stats', race.stats.nearMisses === 1, `nearMisses ${race.stats.nearMisses}`);
+}
+{
+  // Slipstream trickles boost, not just speed.
+  const race = raceWithSpeed(5000, 0, 5000);
+  const rival = race.rivals[0];
+  rival.z = 5000 + 1500; rival.x = 0.05; rival.speed = 5200;
+  const before = race.player.boost;
+  for (let i = 0; i < 60; i++) {
+    rival.z += 5200 * DT; // the rival keeps its pace, as in a real race
+    updatePlayer(race, GAS, DT);
+  }
+  check('slipstream trickles boost over time', race.player.boost > before + 5, `boost ${before} -> ${race.player.boost}`);
+}
+{
+  // Drift spawns smoke puffs + skid marks, and a shunt spawns sparks
+  // and a camera shake.
+  const race = raceWithSpeed(5000, 0, 100 * SEG_LEN);
+  for (let i = 0; i < 60; i++) {
+    const steerLeft = race.player.x > 0.05;
+    updatePlayer(race, { ...GAS, left: steerLeft, right: !steerLeft, drift: true }, DT);
+  }
+  check('drift spawns tyre smoke', race.smoke.length > 0, `smoke ${race.smoke.length}`);
+  check('drift lays skid marks', race.skidMarks.length > 0, `skidMarks ${race.skidMarks.length}`);
+  const bump = raceWithSpeed(6000, 0, 5000);
+  const rival = bump.rivals[0];
+  rival.z = 5100; rival.x = 0; rival.speed = 5500;
+  updatePlayer(bump, GAS, DT);
+  check('collision spawns sparks', bump.sparks.length > 0, `sparks ${bump.sparks.length}`);
+  check('collision jolts the camera', bump.shake > 0, `shake ${bump.shake}`);
 }
 {
   // Speed readout: top speed of STORM is 336 km/h.

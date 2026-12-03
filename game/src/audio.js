@@ -6,7 +6,7 @@
 
 /** Fresh counter object: one count per sound, all starting at zero. */
 export function freshStarts() {
-  return { engine: 0, skid: 0, boost: 0, countdown: 0, checkpoint: 0, finish: 0, rain: 0, thunder: 0 };
+  return { engine: 0, skid: 0, boost: 0, countdown: 0, checkpoint: 0, finish: 0, rain: 0, thunder: 0, brake: 0, overtake: 0 };
 }
 
 /**
@@ -214,6 +214,22 @@ export function sfxThunder(audio) {
   noiseBurst(audio, 'thunder', 1.6, 140, 0.4, 'lowpass');
 }
 
+/** Brake squeal: a high falling tone when a perfect brake lands. */
+export function sfxBrake(audio) {
+  // 1900 -> 900 Hz: the classic tyre-squeal slide, quiet so it sits
+  // under the engine instead of over it.
+  blip(audio, 'brake', 1900, 0.4, 'sawtooth', 0.1, 900);
+  noiseBurst(audio, 'brake', 0.3, 2200, 0.1, 'highpass');
+}
+
+/** Overtake chime: two bright rising notes when a position is gained. */
+export function sfxOvertake(audio) {
+  blip(audio, 'overtake', 880, 0.14, 'triangle', 0.22);
+  const ctx = audio.ctx;
+  if (!ctx || audio.muted) return;
+  setTimeout(() => blip(audio, 'overtake', 1318, 0.28, 'triangle', 0.22), 110);
+}
+
 /** All SFX as one object, for the CDP probe (window.__mgpSfx). */
 export const SFX = {
   sfxEngine: (a) => { startEngine(a); setEngine(a, 0.6, false); },
@@ -226,4 +242,6 @@ export const SFX = {
   sfxRain: (a) => { startRain(a); },
   sfxRainStop: (a) => { stopRain(a); },
   sfxThunder,
+  sfxBrake,
+  sfxOvertake,
 };

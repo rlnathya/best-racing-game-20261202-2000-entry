@@ -1,12 +1,13 @@
-// MONSOON GP — feats: 20 achievements, checked every step of a race.
+// MONSOON GP — feats: 21 achievements, checked every step of a race.
 // A feat fires once, the first time its condition is true; the race keeps
 // the list so the results screen and the HUD toasts can show them.
 // Pure logic: no DOM, no canvas.
 // SPDX-License-Identifier: MIT
 
-/** All 20 feats: id, name, and what unlocks it. */
+/** All 21 feats: id, name, and what unlocks it. */
 export const FEATS = [
   { id: 'first-blood', name: 'First Blood', desc: 'Salip rival pertama.' },
+  { id: 'brake-master', name: 'Brake Master', desc: 'Rem sempurna sebelum tikungan (perfect brake).' },
   { id: 'drift-king', name: 'Drift King', desc: 'Total drift 10 detik.' },
   { id: 'slipstream', name: 'Slipstream', desc: 'Draft di belakang rival 5 detik.' },
   { id: 'clean-lap', name: 'Clean Lap', desc: 'Satu lap tanpa tabrakan.' },
@@ -35,6 +36,7 @@ function lapOf(race, car) {
 /** Conditions, read from the race state. Each returns true when earned. */
 const CHECKS = {
   'first-blood': (r) => r.stats.overtakes >= 1,
+  'brake-master': (r) => r.stats.perfectBrakes >= 1,
   'drift-king': (r) => r.stats.driftTime >= 10,
   'slipstream': (r) => r.stats.slipTime >= 5,
   'clean-lap': (r) => r.stats.cleanLaps >= 1,

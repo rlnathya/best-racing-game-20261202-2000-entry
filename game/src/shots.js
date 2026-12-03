@@ -89,22 +89,32 @@ export function stageShot(name, seed = 1) {
   }
 
   if (name === 'race') {
-    // Lap 2, rain, drifting through the Volcano Hairpin at P4.
+    // Lap 2, rain, drifting through the Volcano Hairpin at P4 — staged
+    // just before the hairpin entry so the yellow brake-zone chevrons
+    // are on the road ahead and the BRAKE! cue is lit.
     race.phase = 'racing';
     race.time = 68.4;
     p.lap = 2;
     p.lapStart = 56.2;
     p.lapTimes = [34.2];
     p.bestLap = 34.2;
-    p.z = 335 * SEG_LEN + 100;
+    p.z = 312 * SEG_LEN + 100;
     p.x = -0.55;
     p.speed = 5200;
     p.boost = 62;
     p.drifting = true;
     p.offRoad = false;
     race.weather = weatherForLap(2);
+    race.brakeCue = true;
     race.stats.driftTime = 6.4;
     race.stats.overtakes = 4;
+    // Pre-laid smoke and skid marks so the drift reads in the frozen frame.
+    for (let i = 0; i < 10; i++) {
+      race.smoke.push({ x: p.x - 0.4, z: p.z - 120 - i * 160, life: 1 - i * 0.08 });
+      race.smoke.push({ x: p.x + 0.4, z: p.z - 120 - i * 160, life: 1 - i * 0.08 });
+      race.skidMarks.push({ x: p.x - 0.38, z: p.z - i * 200, life: 1 - i * 0.06 });
+      race.skidMarks.push({ x: p.x + 0.38, z: p.z - i * 200, life: 1 - i * 0.06 });
+    }
     placeRivalsForPosition(race, 4);
     return race;
   }
@@ -129,9 +139,21 @@ export function stageShot(name, seed = 1) {
     race.stats.overtakes = 6;
     race.stats.padsHit = 3;
     placeRivalsForPosition(race, 2);
-    // The rival ahead sits just to the left so the overtake reads.
+    // The rival ahead sits well clear of the player — far ahead and on
+    // the opposite side of the road — so the overtake reads as a pass,
+    // not a shunt: no two cars may overlap on screen. 3200 units ahead
+    // at this speed is about half a second of racing, close enough to
+    // feel like a pass, far enough to see both cars whole.
     const ahead = race.rivals.find((r) => r.position === 1);
-    if (ahead) { ahead.x = -0.35; ahead.z = (p.z + 1500) % len; }
+    if (ahead) { ahead.x = -0.6; ahead.z = (p.z + 3200) % len; }
+    for (const r of race.rivals) {
+      if (r === ahead) continue;
+      const dz = (r.z - p.z + len) % len;
+      if (dz > 0 && dz < 5000 && Math.abs(r.x - p.x) < 0.8) {
+        r.x = r.x > 0 ? -0.85 : 0.85;
+      }
+    }
+    p.slipstreaming = true; // drafting the leader: SLIPSTREAM chip shows
     recomputePositions(race);
     return race;
   }
@@ -149,7 +171,7 @@ export function stageShot(name, seed = 1) {
   p.finished = true;
   p.finishTime = 118.6;
   race.weather = weatherForLap(3);
-  race.featsUnlocked = ['first-blood', 'drift-king', 'podium', 'champion', 'speed-demon'];
+  race.featsUnlocked = ['first-blood', 'brake-master', 'drift-king', 'podium', 'champion', 'speed-demon'];
   race.results = {
     position: 1,
     total: 8,

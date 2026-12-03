@@ -81,9 +81,29 @@ body {
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-/* ---- countdown ---- */
+/* ---- brake + slipstream cues ---- */
+#brake-chip {
+  display: none;
+  top: 20%; left: 50%; transform: translateX(-50%);
+  font-size: 26px; color: #1a1405;
+  background: #ffd94a; border-color: #fff3b0;
+  box-shadow: 0 0 26px rgba(255, 217, 74, 0.9);
+  animation: brake-flash 0.4s steps(2) infinite;
+}
+#brake-chip.show { display: block; }
+@keyframes brake-flash { 50% { background: #ff5f3f; color: #fff; } }
+#slip-chip {
+  display: none;
+  right: 16px; bottom: 168px;
+  font-size: 14px; color: #8ef3ff;
+  background: rgba(8, 30, 40, 0.8); border-color: #22e6ff;
+}
+#slip-chip.show { display: block; }
+#brake-chip, #slip-chip { z-index: 5; }
+
+/* ---- countdown: hung high in the sky, clear of the gantry name ---- */
 #countdown {
-  position: absolute; top: 34%; left: 0; right: 0;
+  position: absolute; top: 7%; left: 0; right: 0;
   display: none; justify-content: center; gap: 22px; pointer-events: none;
 }
 #countdown.show { display: flex; }

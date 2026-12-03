@@ -50,8 +50,31 @@ export const SECTORS = [
 export const BOOST_ZONES = [[428, 442], [742, 756]];
 
 /**
+ * Brake zones: [first segment, last segment] (inclusive) of chevron-marked
+ * road just before each big corner. Corner entries: hairpin at 320,
+ * Esses kink at 480, final sweeper at 700. A driver who brakes inside a
+ * zone and drops below 62% of top speed before the corner entry earns a
+ * PERFECT BRAKE (+boost). The zones are what makes criterion 2 visible:
+ * the corner pays for braking early, on the road itself.
+ */
+export const BRAKE_ZONES = [[296, 319], [456, 479], [676, 699]];
+/** Speed ratio a perfect brake must reach before the corner entry. */
+export const PERFECT_BRAKE_RATIO = 0.62;
+/** Corner entries the zones lead into: hairpin 320, Esses kink 480,
+// final sweeper 700 — each zone ends one segment before its corner. */
+
+/** The brake zone holding segment `index`, or null when not in one. */
+export function brakeZoneAt(index) {
+  for (let z = 0; z < BRAKE_ZONES.length; z++) {
+    if (index >= BRAKE_ZONES[z][0] && index <= BRAKE_ZONES[z][1]) return z;
+  }
+  return null;
+}
+
+/**
  * Build the circuit. Returns { segments, length, sectors }.
- * Each segment: { index, curve, x1, y1, x2, y2, z, boostPad, sector, sprites }.
+ * Each segment: { index, curve, x1, y1, x2, y2, z, boostPad, brakeZone,
+ * sector, sprites }.
  * (x, y) are the road centre's world coordinates; z is the segment start.
  * sprites: [{ kind: 'palm' | 'rock' | 'lighthouse' | 'gantry', offset }]
  * where offset is lateral, in road half-widths (1 = the road edge).
@@ -80,6 +103,7 @@ export function buildTrack(seed) {
         y2: y,
         z: index * SEG_LEN,
         boostPad: false,
+        brakeZone: false,
         sector: sectorIndex(index),
         sprites: [],
       };
@@ -90,6 +114,11 @@ export function buildTrack(seed) {
 
   for (const [from, to] of BOOST_ZONES) {
     for (let i = from; i <= to; i++) segments[i].boostPad = true;
+  }
+
+  // Brake zones: chevron-marked road before each big corner.
+  for (const [from, to] of BRAKE_ZONES) {
+    for (let i = from; i <= to; i++) segments[i].brakeZone = true;
   }
 
   // Roadside dressing, seeded so every build with the same seed matches.

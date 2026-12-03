@@ -36,6 +36,8 @@ function freshStats() {
     cleanLaps: 0,
     boostUses: 0,
     padsHit: 0,
+    perfectBrakes: 0,
+    nearMisses: 0,
     offRoadTime: 0,
     topKmh: 0,
     hairpinDrift: false,
@@ -73,6 +75,15 @@ export function createRace(seed, mode = 'gp', carId = 'storm') {
     flash: 0, // lightning flash, 0..1 (decays)
     nextThunder: 8,
     lastSkidAt: -9,
+    lastSmokeAt: -9,
+    smoke: [],      // tyre-smoke puffs {x, z, life} while drifting
+    skidMarks: [],  // fading skid trails {x, z, life} while drifting
+    sparks: [],     // collision sparks {x, z, life, seed}
+    shake: 0,       // camera shake 0..1 (boost jolt, collision jolt)
+    brakeCue: false, // HUD "BRAKE!" while approaching a corner too fast
+    // (recomputed every physics step in updatePlayer; false on the grid)
+    brakeArm: null,  // {zone, lap} while a perfect-brake attempt is live
+    lastOvertake: null, // {from, to} of the latest position gain
   };
   recomputePositions(race);
   return race;
@@ -205,6 +216,7 @@ export function stepRace(race, input, dt) {
     const gained = posBefore - p.position;
     race.stats.overtakes += gained;
     race.stats.overtakesThisLap += gained;
+    race.lastOvertake = { from: posBefore, to: p.position };
     race.events.push('overtake');
   }
   if (p.position === race.rivals.length + 1) race.stats.wasLast = true;
@@ -224,6 +236,15 @@ export function stepRace(race, input, dt) {
     }
   }
   if (race.flash > 0) race.flash = Math.max(0, race.flash - dt * 2.2);
+  // Particle lifetimes: smoke fades fast, skid marks linger, sparks die
+  // in a blink, and the camera shake settles back to still.
+  for (const s of race.smoke) s.life -= dt * 1.4;
+  race.smoke = race.smoke.filter((s) => s.life > 0);
+  for (const m of race.skidMarks) m.life -= dt * 0.14;
+  race.skidMarks = race.skidMarks.filter((m) => m.life > 0);
+  for (const s of race.sparks) s.life -= dt * 2.6;
+  race.sparks = race.sparks.filter((s) => s.life > 0);
+  if (race.shake > 0) race.shake = Math.max(0, race.shake - dt * 2.4);
 
   // Feats unlock live (finish-time feats are checked again in finishRace).
   const fresh = checkFeats(race);
